@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "prisma/config";
 
-// Prisma does not read .env itself. Variables that are already set win.
-if (existsSync(".env")) process.loadEnvFile(".env");
+// Prisma does not read .env itself, so load it here. Skip it entirely when the
+// caller already chose a database (e.g. `npm test` loads .env.test): otherwise
+// .env would fill in DATABASE_URL_UNPOOLED and send migrations to the wrong database.
+if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
