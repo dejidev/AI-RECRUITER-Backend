@@ -1,0 +1,502 @@
+# AI Recruiter: technical plan
+
+Version 1 · December 2026 · Builds the MVP from the product scope in [SCOPE.md](SCOPE.md) · Backend only
+
+**Keep the stack, rebuild the structure. One API, one background worker, Postgres on Neon, CV files in object storage.**
+
+The current backend (Express 5, TypeScript, Prisma 7, Postgres on Neon) is a sound base. What changes is everything around it: a modular layout, a versioned API, roles and permissions, a job queue for AI and email, file storage outside the database, and a credit system that controls AI spend. There's no production data yet, so the database starts from a fresh schema instead of migrating.
+
+```
+Clients:           Web app (new frontend) · Admin console (staff only)
+Our services:      API (Express, /v1, OpenAPI) · Worker (queue jobs, schedules)
+Storage:           Postgres on Neon (data, queue, search) · Cloudflare R2 (CV files, logos)
+Outside services:  Claude API · Email (Resend or Brevo) · Paystack · Turnstile
+```
+
+## Stack and services
+
+Everything new has a free tier big enough for development and the first users.
+
+| Need | Choice | Why |
+| --- | --- | --- |
+| Language and server | Node 22, TypeScript, Express 5 (kept) | Already in place and tested. |
+| Database | Postgres on Neon, Prisma 7 with the `pg` driver (kept) | Set up and verified. Use a Neon `dev` branch for development so the `production` branch stays clean. |
+| Validation | Zod (kept) | The same schemas validate requests and generate the API docs. |
+| Job queue | pg-boss | Runs on the Postgres we already have, so no Redis service to pay for or run. Handles retries, delays and schedules. |
+| File storage | Cloudflare R2 through the S3 SDK | 10 GB free and no download fees. S3-compatible, so moving to Neon Object Storage or AWS later is a configuration change. |
+| AI | Claude API, official `@anthropic-ai/sdk` | Structured output for reliable scores; Batch API for bulk imports at half price; prompt caching for repeated job descriptions. |
+| Email | Resend or Brevo | Both have free tiers and simple APIs. Sent through a notification layer so SMS can be added later. |
+| Payments | Paystack subscriptions and webhooks | Naira billing; also covers Ghana, Kenya and South Africa. |
+| CAPTCHA | Cloudflare Turnstile | Free, and less annoying than image puzzles. |
+| Two-step verification | `otplib` (authenticator app codes) | Required for staff. |
+| API docs | OpenAPI generated from the Zod schemas | Docs never drift from the code; the frontend can generate its client from them. |
+| Logs and errors | `pino` logs and Sentry | Structured logs, and alerts when something breaks. |
+| Hosting | Render: one web service and one background worker | Simple, and the old backend already ran there. Railway or Fly.io are alternatives. |
+
+## Code structure
+
+Group code by feature, not by file type, so each area of the product lives in one folder.
+
+```
+src/
+  app.ts            express setup, /v1 router
+  server.ts         starts the API
+  worker.ts         starts the queue worker
+  env.ts            validated settings
+  lib/              db, http errors, logger, storage,
+                    queue, email, crypto, pagination
+  middleware/       auth, permissions, errors, limits
+  modules/
+    auth/           sign-up, sessions, reset, 2FA
+    accounts/       hiring accounts, members, invites
+    seekers/        profiles, resumes, saved jobs
+    jobs/           posting, stages, questions, search
+    applications/   applying, seeker tracking
+    pipeline/       candidates, moves, notes, import
+    ai/             screening, prompts, batch
+    interviews/     scheduling, scorecards
+    billing/        plans, credits, Paystack
+    notifications/  in-app and email
+    admin/          staff, moderation, merges
+    documents/      file upload and download
+prisma/             schema, migrations, seed
+test/               API tests, AI fixtures
+```
+
+### Inside each module
+
+- `routes.ts`: HTTP endpoints only. Reads the request, calls the service, sends the response.
+- `service.ts`: the actual rules, such as who can move a candidate or when a job closes. No Express objects, so the worker can call it too.
+- `schemas.ts`: Zod schemas for requests and responses, also used for the OpenAPI docs.
+- `jobs.ts`: queue handlers, where the module has background work.
+
+### From the current code
+
+- **Keep:** the Express setup with helmet and CORS, env validation, the error handler and `HttpError`, the rate limit helper, scrypt password hashing, resume text extraction and the real file-type check, the Prisma and Neon setup, and the test approach.
+- **Keep as a fallback:** the pattern matching for name, email and phone, for accounts that don't use AI.
+- **Drop:** the `/interface` prefix, the old response wrapper, the `role-matching` placeholder, numeric ids paired with string identifiers, CV files in the database, and the fixed four statuses.
+
+## Authentication and permissions
+
+### Sessions
+
+- **Access token:** a JWT valid for 15 minutes, sent as `Authorization: Bearer`. It holds the user id, the session id and whether the user is staff.
+- **Refresh token:** a random value valid for 30 days, in an `httpOnly`, `Secure` cookie that only the refresh endpoint reads. Only its hash is stored. Each use replaces it with a new one; reusing an old one ends every session for that user, because it means the token was stolen.
+- **Sessions table:** users can see and sign out their devices, and staff can end any user's sessions.
+- **Email links** (verification, password reset, invitations): single-use random tokens, stored hashed, expiring in 1–48 hours.
+- **Staff:** separate accounts, authenticator code required at every sign-in, sessions limited to 12 hours.
+
+### Three permission checks
+
+1. **Staff permissions.** Each staff role is a list of permission names such as `jobs.moderate`, `accounts.merge` or `billing.refund`. Routes declare what they need: `requireStaff("accounts.merge")`. Super admin has every permission.
+2. **Hiring account roles.** Hiring routes sit under `/v1/accounts/:accountId/`. Middleware loads the member's role and checks it against a permission map in code (Owner > Admin > Lead hiring manager > Team member).
+3. **Job access.** Owners and admins see every job. A lead hiring manager sees the jobs they lead. A team member sees only the jobs they're assigned to. This check lives in the pipeline service, so it applies in the worker too.
+
+Job seeker routes only need a signed-in user with a seeker profile, and only ever touch that user's own data.
+
+### Account security rules
+
+| Area | Rule |
+| --- | --- |
+| Passwords | At least 10 characters, at most 128. No forced mix of symbols and digits (current guidance favours length). Common and breached passwords are refused, checked with the Have I Been Pwned range API, which only ever receives the first 5 characters of a hash. |
+| Forgot password | Always answers "If that email has an account, we've sent a link", whether or not it exists. The link works once and expires after 1 hour. Resetting signs out every device and sends a confirmation email. |
+| Change password | Needs the current password. Signs out every other device and sends a confirmation email. |
+| Change email | Needs the current password. A confirmation link goes to the new address, and the old address gets a notice with a link to undo the change for 7 days. |
+| Sign-up with a used email | Gives the same answer as a new sign-up, and emails the owner of that address instead, so nobody can test which emails are registered. |
+| Failed sign-ins | Growing delays after repeated failures for an account or IP address, then a 15-minute lock. The owner is emailed when an account is locked. |
+| Two-step verification | Required for staff, optional for everyone else and recommended for hiring account owners. Setting it up gives 10 single-use recovery codes. Turning it off needs the password and a code. |
+| Security emails | Sent for a password change or reset, an email change, two-step changes, and a sign-in from a new device. |
+| Sessions | Users can see their signed-in devices and sign any of them out. "Sign out everywhere" ends all of them. |
+| Deleting an account | Needs the password. A 14-day grace period allows cancelling, then all personal data and files are deleted. Blocked while the user is the only owner of a hiring account: ownership must be transferred or the account closed first. |
+
+## Data model
+
+About 40 tables in eight groups. Every id is a UUIDv7: one id per record, sortable by creation time, and safe to show in URLs.
+
+| Group | Tables | Key points |
+| --- | --- | --- |
+| Identity | User, Session, EmailToken, StaffProfile, StaffRole, AuditLog | One User per email. `kind` is member or staff. Status: active, suspended, banned. Staff profiles hold the role and the encrypted authenticator secret. AuditLog records every staff action and other sensitive changes. |
+| Job seekers | SeekerProfile, SeekerResume, SavedJob | Experience, education and preferences are JSON validated by Zod, which matches the AI's parsed output. Skills are a text array for filtering. Visibility setting for later profile search. |
+| Files | Document | One row per stored file: storage key, SHA-256 hash, size, type, original name, extracted text, processing status, and a `deleteAfter` date. Used by seeker resumes, imported CVs and logos. Details under CV storage. |
+| Hiring accounts | HiringAccount, Membership, Invitation, JoinRequest, AgencyClient, AccountMerge | Kind: company, agency or individual. Verification: unverified, domain or admin. `mergedIntoId` points a merged duplicate at the account that absorbed it. Membership holds the role and, for team members, the lead hiring manager who added them. |
+| Jobs | Job, ScreeningQuestion, JobStage, JobTeamMember, Category, Skill, Location | Must-have and nice-to-have requirements are separate arrays. Apply mode: on-platform, external or private. A generated search column with a GIN index gives full-text search. Each stage has a name, an order and a fixed type (screening, interview, offer, hired, rejected and so on). Locations are seeded with Nigerian states and cities, keyed by country code. |
+| Candidates | Candidate, Application, StageChange, Note, Rating, AiScreening | A Candidate belongs to one hiring account, as in the current code, so one account can never change what another sees. It links to a seeker's User when there is one, or comes from an import. Applications hold the current stage, screening answers, cover letter and consent time. StageChange is the full history. AiScreening stores every AI result with the model and prompt version used. |
+| Interviews | Interview, InterviewSlot, InterviewParticipant, Scorecard | Mode: fixed time or pick a slot (availability links in V2). Times are stored in UTC with the time zone, West Africa Time by default. |
+| Billing and platform | Plan, Subscription, CreditLedger, TrialClaim, PaymentEvent, Notification, Report, ModerationAction | Credits are a ledger: every grant and use is a row, and the balance is their sum. TrialClaim stops repeat trials. PaymentEvent stores each Paystack event id once, so a repeated webhook is ignored. |
+
+> What a job seeker sees is worked out from the stage type, not stored: screening and shortlist stages show "In review", interview stages show "Interviewing", and so on. Recruiters can rename stages without confusing candidates.
+
+## API design
+
+### Conventions
+
+- Every path starts with `/v1`; a breaking change becomes `/v2`.
+- Successful responses return the resource itself. Lists return `{ data, nextCursor }` with cursor pagination, which stays fast on large tables.
+- Errors return `{ error: { code, message, details } }` with a stable `code` such as `JOB_CLOSED` or `NO_CREDITS`, so the frontend doesn't have to read messages.
+- Uploads go straight to the API (5 MB limit), which validates them before storing.
+- Paystack webhooks verify the signature header before anything else.
+- Docs served at `/v1/docs`, and the raw spec at `/v1/openapi.json`.
+- A record in another hiring account answers 404, not 403, so ids can't be used to probe what exists.
+- Checkout and CV import accept an `Idempotency-Key` header, so a retried request never charges or imports twice.
+- Status codes: 400 invalid input, 401 not signed in, 403 not allowed, 404 not found, 409 conflict (such as a duplicate application), 413 file too large, 429 too many requests.
+
+### Route groups
+
+| Path | For |
+| --- | --- |
+| `/v1/auth/*` | Sign-up, sign-in, refresh, sign-out, verify, reset, 2FA |
+| `/v1/me` | The signed-in user, their memberships, sessions, data export, account deletion |
+| `/v1/jobs` | Public search and job pages |
+| `/v1/seeker/*` | Profile, resumes, applications, saved jobs |
+| `/v1/accounts` | Create a hiring account, ask to join one |
+| `/v1/accounts/:id/*` | Members, jobs, candidates, pipeline, imports, interviews, billing, analytics |
+| `/v1/admin/*` | Staff-only tools |
+| `/v1/webhooks/paystack` | Payment events |
+
+## Endpoint reference
+
+Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `…/x` are under `/accounts/:id/`.
+
+**Who can call it:** Public (no sign-in) · Signed in (any member) · Seeker (has a seeker profile) · Team (any role in the hiring account, limited to assigned jobs) · Lead (lead hiring manager and above) · Admin (account admin and above) · Owner · Staff (with the named permission).
+
+### Auth
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `POST /auth/sign-up` | Public | Create an account (name, email, password, CAPTCHA) and send a verification email |
+| `POST /auth/sign-in` | Public | Check email and password. Returns tokens, or a two-step challenge if the user has it on |
+| `POST /auth/sign-in/two-step` | Public | Finish sign-in with an authenticator code or a recovery code |
+| `POST /auth/refresh` | Cookie | Swap the refresh token for a new one and a new access token |
+| `POST /auth/sign-out` | Signed in | End this session |
+| `POST /auth/sign-out-everywhere` | Signed in | End every session |
+| `POST /auth/verify-email` | Public | Confirm an email address with the emailed token |
+| `POST /auth/verify-email/resend` | Signed in | Send a new verification email (rate limited) |
+| `POST /auth/forgot-password` | Public | Email a reset link if the account exists. Same answer either way |
+| `POST /auth/reset-password` | Public | Set a new password with the reset token. Signs out every device |
+| `GET /auth/oauth/:provider`, `/callback` | Public | V2: sign in with Google or LinkedIn |
+
+### My account
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET /me` | Signed in | The user, their seeker profile status, hiring account memberships and roles |
+| `PATCH /me` | Signed in | Update name and phone number |
+| `POST /me/change-password` | Signed in | Change password with the current one. Signs out other devices |
+| `POST /me/change-email` | Signed in | Start an email change with the password; sends a link to the new address |
+| `POST /me/change-email/confirm` | Public | Confirm the new address with its token |
+| `POST /me/change-email/undo` | Public | Undo a change from the link sent to the old address |
+| `GET /me/sessions` | Signed in | List signed-in devices |
+| `DELETE /me/sessions/:sessionId` | Signed in | Sign out one device |
+| `POST /me/two-step/setup` | Signed in | Start setup: returns the secret and QR code data |
+| `POST /me/two-step/enable` | Signed in | Confirm with a code; returns 10 recovery codes once |
+| `POST /me/two-step/disable` | Signed in | Turn off with password and code (not allowed for staff) |
+| `POST /me/two-step/recovery-codes` | Signed in | Replace the recovery codes; needs a code |
+| `GET /me/notifications` | Signed in | In-app notifications, newest first |
+| `POST /me/notifications/read` | Signed in | Mark some or all as read |
+| `GET`, `PUT /me/notification-settings` | Signed in | Choose which emails to receive (security emails can't be turned off) |
+| `POST /me/data-export` | Signed in | Request a copy of all personal data; a download link is emailed when ready |
+| `DELETE /me` | Signed in | Delete the account with the password, after a 14-day grace period |
+| `POST /me/cancel-deletion` | Signed in | Cancel a pending deletion |
+
+### Public job board
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET /jobs` | Public | Search published jobs: keywords, location, remote, type, level, salary, date posted, verified only |
+| `GET /jobs/:jobId` | Public | Job page, including its screening questions and how to apply |
+| `POST /jobs/:jobId/report` | Signed in | Report a job as a scam or inappropriate |
+| `GET /employers/:slug` | Public | Hiring account's public page with open jobs (individuals show first name and area only) |
+| `GET /meta/categories`, `/locations`, `/skills` | Public | Lists for forms and filters |
+| `GET /plans` | Public | Subscription plans and prices |
+
+### Job seekers
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `POST`, `GET`, `PATCH /seeker/profile` | Signed in | Create, read and update the seeker profile |
+| `GET`, `POST /seeker/resumes` | Seeker | List resumes; upload one |
+| `PATCH`, `DELETE /seeker/resumes/:id` | Seeker | Rename or set as default; delete (kept on past applications until they're deleted) |
+| `GET /seeker/resumes/:id/download` | Seeker | Short-lived download link |
+| `POST /jobs/:jobId/apply` | Seeker | Apply with a resume, or with the profile if the job allows it; answers, cover letter, consent |
+| `GET /seeker/applications` | Seeker | My applications with their simplified status |
+| `GET /seeker/applications/:id` | Seeker | One application, with its interviews |
+| `POST /seeker/applications/:id/withdraw` | Seeker | Withdraw an application |
+| `GET /seeker/saved-jobs` | Seeker | Saved jobs |
+| `PUT`, `DELETE /seeker/saved-jobs/:jobId` | Seeker | Save or unsave a job |
+| `GET /seeker/interviews` | Seeker | Upcoming and past interviews |
+| `POST /seeker/interviews/:id/confirm` | Seeker | Accept a fixed-time interview |
+| `POST /seeker/interviews/:id/choose-slot` | Seeker | Pick one of the offered times |
+| `POST /seeker/interviews/:id/request-change` | Seeker | Ask for a different time, with a message |
+| `/seeker/job-alerts` | Seeker | V2: create, list, edit and delete email alerts |
+| `POST /seeker/match-checks` | Seeker | V2: paid "How well do I match?" analysis for a job |
+
+### Hiring accounts and team
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `POST /accounts` | Signed in | Create a company, agency or individual account; the creator becomes Owner |
+| `GET /accounts/lookup` | Signed in | Find an existing company by name or domain, to ask to join instead of creating a duplicate |
+| `POST /accounts/:id/join-requests` | Signed in | Ask to join a hiring account |
+| `GET`, `PATCH /accounts/:id` | Team / Admin | Read; update the profile |
+| `PUT`, `DELETE …/logo` | Admin | Upload or remove the logo |
+| `POST …/domain-verification` | Admin | Send a code to an address at the company's domain |
+| `POST …/domain-verification/confirm` | Admin | Confirm the code; account becomes domain-verified |
+| `POST …/verification-request` | Owner | Ask staff for admin verification, with supporting details |
+| `GET …/members` | Team | List members and roles |
+| `PATCH …/members/:memberId` | Admin / Lead | Change a role, or which lead a team member reports to. Leads can only manage their own team members |
+| `DELETE …/members/:memberId` | Admin / Lead | Remove a member; their jobs pass to the remover |
+| `POST …/leave` | Team | Leave the account (owners must transfer first) |
+| `POST …/transfer-ownership` | Owner | Make another member Owner; needs the password |
+| `GET`, `POST …/invitations` | Admin / Lead | List and send invitations. Leads can only invite team members |
+| `DELETE …/invitations/:invId`, `POST …/resend` | Admin / Lead | Cancel or resend an invitation |
+| `GET /invitations/:token` | Public | See who invited you and to which account |
+| `POST /invitations/:token/accept`, `/decline` | Signed in | Answer an invitation (sign up first if needed) |
+| `GET …/join-requests`; `POST …/:reqId/approve`, `/reject` | Admin | Review join requests |
+| `GET`, `POST`, `PATCH`, `DELETE …/clients` | Lead | Agency clients, each shown by name or as confidential |
+| `GET`, `PUT …/pipeline-template` | Admin | Default stages for new jobs |
+| `DELETE /accounts/:id` | Owner | Close the account: closes its jobs and cancels the subscription; needs the password |
+
+### Jobs (hiring side)
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET …/jobs` | Team | Jobs the caller can see, filtered by status and lead, with applicant counts |
+| `POST …/jobs` | Lead | Create a draft |
+| `GET`, `PATCH …/jobs/:jobId` | Team / Lead | Read; edit (some fields lock once applications arrive, such as apply mode) |
+| `DELETE …/jobs/:jobId` | Lead | Delete a draft (published jobs are closed instead) |
+| `POST …/jobs/:jobId/publish` | Lead | Publish, or send to review for unverified and individual posters |
+| `POST …/pause`, `/resume` | Lead | Stop and restart taking applications |
+| `POST …/close` | Lead | Close as filled or cancelled, optionally notifying open candidates |
+| `POST …/duplicate` | Lead | Copy into a new draft, for reposting |
+| `PUT …/questions` | Lead | Replace the screening questions |
+| `GET`, `POST …/stages` | Team / Lead | List; add a stage |
+| `PATCH`, `DELETE …/stages/:stageId` | Lead | Rename or change scheduling mode; delete (candidates in it move to a chosen stage) |
+| `PUT …/stages/order` | Lead | Reorder stages |
+| `GET`, `PUT …/team` | Team / Lead | Who works on the job |
+| `GET …/jobs/:jobId/analytics` | Team | Funnel, conversion, time in stage, sources, score spread |
+| `GET …/analytics` | Admin | The same across all jobs |
+| `POST …/ai/job-description` | Lead | V2: draft a description from bullet points |
+
+### Candidates and pipeline
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET …/jobs/:jobId/applications` | Team | Applicants, filtered by stage, score, skills, experience, tags and text; sorted by score or date |
+| `GET …/applications/:appId` | Team | Full detail: profile, AI screening, answers, history, notes, ratings, interviews |
+| `POST …/applications/:appId/move` | Team | Move to another stage, with an optional note |
+| `POST …/applications/:appId/reject` | Lead | Reject with a reason, optionally emailing the candidate |
+| `POST …/applications/bulk` | Lead | Move, reject or tag many at once |
+| `GET`, `POST …/applications/:appId/notes` | Team | Read and add notes |
+| `PATCH`, `DELETE …/notes/:noteId` | Author | Edit or delete your own note |
+| `PUT …/applications/:appId/rating` | Team | Set your star rating |
+| `PUT …/applications/:appId/tags` | Team | Set tags |
+| `GET …/applications/:appId/resume` | Team | Short-lived download link |
+| `POST …/applications/:appId/screen` | Lead | Screen or re-screen with AI (uses a credit) |
+| `GET …/candidates` | Admin | Search everyone who has applied to or been imported into the account |
+| `GET`, `PATCH`, `DELETE …/candidates/:candId` | Admin | View; correct contact details; delete all their data |
+| `POST …/jobs/:jobId/imports` | Lead | Upload many CVs or a zip into a job, choosing whether to screen with AI |
+| `GET …/imports/:importId` | Lead | Progress and the result for each file |
+| `POST /candidate-opt-out/:token` | Public | An imported candidate removes themselves from that hiring account |
+
+### Interviews
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `POST …/applications/:appId/interviews` | Lead | Schedule: fixed time or offered slots, length, time zone, venue or link, interviewers |
+| `GET …/interviews` | Team | Calendar view by date range, all or mine |
+| `GET`, `PATCH …/interviews/:id` | Team / Lead | Read; reschedule or change details (everyone is notified) |
+| `POST …/interviews/:id/cancel` | Lead | Cancel with a message |
+| `POST …/interviews/:id/complete`, `/no-show` | Team | Record what happened |
+| `GET …/interviews/:id/scorecards` | Team | All scorecards (hidden until you submit yours, so they don't sway you) |
+| `PUT …/interviews/:id/scorecards/mine` | Interviewer | Submit or edit your scorecard |
+| `GET`, `PUT /me/availability` | Signed in | V2: weekly availability for booking links |
+
+### Billing
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET …/billing` | Owner | Plan, status, credit balance, renewal date |
+| `GET …/credits` | Admin | Credit history: grants and screenings |
+| `POST …/billing/checkout` | Owner | Start a Paystack checkout for a plan; returns its link |
+| `POST …/billing/change-plan` | Owner | Upgrade or downgrade from the next renewal |
+| `POST …/billing/cancel` | Owner | Cancel at the end of the period |
+| `POST …/billing/card` | Owner | Paystack link to update the card |
+| `GET …/billing/payments` | Owner | Past payments and receipts |
+| `POST /webhooks/paystack` | Paystack | Payment events, verified by signature |
+
+### Admin
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET /admin/stats` | Staff | Dashboard numbers and growth |
+| `GET /admin/users`, `/:id` | Staff: users.read | Search and view users |
+| `POST /admin/users/:id/suspend`, `/ban`, `/reactivate` | Staff: users.manage | Change status, with a reason |
+| `POST /admin/users/:id/sign-out-everywhere` | Staff: users.manage | End all their sessions |
+| `POST /admin/users/:id/send-password-reset` | Staff: users.support | Email them a reset link (staff never set passwords) |
+| `POST /admin/users/:id/reset-two-step` | Staff: users.manage | Turn off two-step for a locked-out user, after checking identity |
+| `GET /admin/accounts`, `/:id` | Staff: accounts.read | Search and view hiring accounts, with likely duplicates |
+| `POST /admin/accounts/:id/verify`, `/unverify` | Staff: accounts.verify | Set admin verification |
+| `POST /admin/accounts/:id/block`, `/suspend`, `/reactivate` | Staff: accounts.manage | Change status, with a reason |
+| `POST /admin/accounts/:id/merge` | Staff: accounts.merge | Merge into another account: jobs, members, candidates, credits |
+| `POST /admin/accounts/:id/mark-distinct` | Staff: accounts.merge | Mark two accounts as different companies so they stop showing as duplicates |
+| `POST /admin/accounts/:id/transfer-ownership` | Staff: accounts.manage | Change the owner |
+| `POST /admin/accounts/:id/credits` | Staff: billing.manage | Add or remove credits, with a reason |
+| `GET /admin/verification-requests`; `POST …/approve`, `/reject` | Staff: accounts.verify | Review verification requests |
+| `GET /admin/jobs`; `POST /admin/jobs/:id/approve`, `/reject`, `/take-down` | Staff: jobs.moderate | Review queue and removals; the reason is sent to the poster |
+| `GET /admin/reports`; `POST /admin/reports/:id/resolve` | Staff: reports.handle | Handle user reports |
+| `GET`, `POST /admin/staff` | Super admin | List and invite staff |
+| `PATCH /admin/staff/:id`; `POST …/deactivate` | Super admin | Change role; remove access |
+| `GET`, `POST`, `PATCH`, `DELETE /admin/roles`; `GET /admin/permissions` | Super admin | Manage staff roles |
+| `GET /admin/subscriptions`, `/payments` | Staff: billing.read | Billing overview |
+| `POST /admin/payments/:id/refund` | Staff: billing.refund | Refund through Paystack |
+| `GET /admin/ai-usage` | Staff: billing.read | AI spend overall and per account |
+| `GET`, `PATCH /admin/settings` | Super admin | Trial size, AI budget, scam phrases, retention period |
+| `/admin/categories`, `/skills`, `/locations` | Staff: content.manage | Manage the lists used in forms |
+| `GET /admin/audit-log` | Super admin | Every staff action, searchable |
+
+### System
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `GET /health` | Public | Server and database check, for the host |
+| `GET /v1/docs`, `/v1/openapi.json` | Public | API documentation |
+
+## CV storage
+
+Files go in object storage, and the database keeps only small records about them. Storage stays nearly free: about 3 GB for 10,000 CVs, which fits in R2's free 10 GB.
+
+**Upload flow:** receive file (5 MB max) → check real file type → hash with SHA-256 → reuse if the same file is already stored → save to R2 → create Document row → queue text extraction → queue AI screening, if enabled.
+
+### Rules
+
+- **Private bucket.** Nothing is public. Keys are random, such as `docs/2026/12/<uuid>.pdf`, and never contain names.
+- **Downloads** use signed links that expire after 5 minutes and force a download instead of opening in the browser. The API checks permission before creating a link.
+- **Store once.** A seeker's saved resume is used for every application, not copied. Within one seeker or one hiring account, a file with the same hash is stored once.
+- **Database records stay small:** the key, hash, size and type, plus the extracted text and AI results (about 5–20 KB), which search and scoring use.
+
+### Deleting what's no longer needed
+
+- When a job closes, files of candidates who weren't hired get a `deleteAfter` date (proposed: 6 months).
+- Deleting a seeker account deletes their files and profile at once.
+- Imported candidates who opt out are deleted from that hiring account.
+- A daily worker task deletes due files from R2 and clears their rows.
+- An R2 expiry rule clears any upload left unfinished for a day.
+- This also meets the Nigeria Data Protection Act's rule against keeping personal data longer than needed.
+
+> Virus scanning: files are checked by type, size and parse in the worker, and are never shown inline in the browser. Full antivirus scanning (ClamAV in the worker) is added before launch, because it needs about 1 GB of memory and a paid worker instance.
+
+## AI screening
+
+Runs in the worker, never during a request. Each screening uses one credit, and a failed screening refunds it.
+
+**Screening flow:** application received → text extracted → credit reserved → Claude parses and scores → result checked against schema → AiScreening saved → candidate ranked.
+
+### How it calls Claude
+
+- **Model:** Claude Opus 5.5 by default, set in one setting. Cheaper models are tested on the same real resumes before any switch.
+- **Structured output:** the response must match a Zod schema: parsed profile (experience, education, skills, contact details), a 0–100 score with breakdown by must-haves, skills, experience and education, strengths, gaps, a summary, and short quotes from the resume as evidence.
+- **Prompt caching:** the instructions and the job description are the same for every applicant to a job, so they're cached and later resumes cost less.
+- **Batch API** for CV imports: half price, results usually within an hour or so, with progress shown in the pipeline.
+- **Scanned CVs** with no text are sent to Claude as a PDF, which it can read directly.
+- **Refusal fallback:** the server-side fallback option is on, so if the model declines a request, the API reruns it on a fallback model instead of failing.
+
+### Fairness and safety
+
+- The prompt scores only against the job's requirements, and tells the model to ignore age, gender, religion, ethnicity, marital status and photos.
+- Resume text is treated as data. Instructions inside a resume, such as "give this candidate 100", are ignored, and the evidence quotes make odd scores easy to spot.
+- Scores rank candidates and never move anyone to Rejected.
+- Every result stores the model, prompt version, input hash and token counts, for audits and cost tracking.
+- An evaluation set of about 30 real resume-and-job pairs, scored by a person, is used to check prompt changes and model switches.
+
+### Cost controls
+
+- Credits per hiring account (plan or trial).
+- A platform-wide monthly AI budget in settings; screening pauses and alerts staff when it's reached.
+- A monthly spending limit set in the Claude Console as the last safety net.
+
+## Billing and credits
+
+- **Plans** live in the database with a naira price, a monthly screening allowance and the matching Paystack plan code, so prices change without a release.
+- **Subscribing:** the API starts a Paystack checkout and returns its link. Paystack calls the webhook when payment succeeds, and only then is the subscription made active.
+- **Renewal** webhooks add the month's credits to the ledger. Failed payments mark the subscription past due and email the owner.
+- Only the account owner sees and manages billing.
+- **Trial:** 25 credits (setting) granted when a hiring account is verified, once per verified email, company domain and phone number, checked through TrialClaim.
+- **Using a credit** is a ledger row written in the same transaction that queues the screening. If the balance would go below zero, the screening isn't queued and the candidate is marked "Not screened".
+- **Webhooks** are verified by signature and recorded by event id, so a repeated event does nothing.
+- Seeker match-check payments (V2) use the same ledger, with credits on the user instead of the account.
+
+## Background work
+
+The worker is a second process from the same codebase. It connects with Neon's direct URL, because the queue needs features the connection pooler doesn't support.
+
+| Task | When | Notes |
+| --- | --- | --- |
+| Extract CV text | After each upload | Retries 3 times; marks the file failed after that. |
+| AI screening | After text extraction | Retries with increasing delays; refunds the credit on final failure. |
+| Batch screening | After a CV import | Submits a Claude batch, then checks it every few minutes. |
+| Send email | On each notification | Retries on provider errors. |
+| Interview reminders | 24 hours and 1 hour before | Scheduled when the interview is booked; cancelled if it moves. |
+| Close expired jobs | Every hour | Moves jobs past their deadline to Expired. |
+| Delete due files | Daily | Removes files past `deleteAfter`. |
+| Clean up tokens and sessions | Daily | Removes expired ones. |
+
+## Security
+
+- Passwords hashed with scrypt (kept from the current code).
+- Sign-in, sign-up, password reset and applying are rate limited; sign-up and reset also need Turnstile.
+- Sign-in gives the same error and timing whether or not the email exists (already done in the current code).
+- Authenticator secrets and other sensitive fields are encrypted with a key held in settings.
+- Every query in hiring routes filters by the account id from the checked membership, never from the request body.
+- Uploaded files are checked by their content, not their name, and never served inline.
+- Scam phrase check on every job before it's published or sent to review.
+- Dependencies checked with `npm audit` in CI. The 4 high-severity warnings found during the Neon setup are reviewed in milestone 0.
+
+## Testing and deployment
+
+### Testing
+
+- API tests with Node's test runner, as now, against a test database (local Docker, or a short-lived Neon branch in CI).
+- Claude, email, Paystack and R2 are replaced in tests by fakes that return recorded responses, so tests are free and fast.
+- The AI evaluation set runs separately, only when prompts or models change, because it costs money.
+- GitHub Actions runs type checks, tests and the audit on every push.
+
+### Environments
+
+- **Local:** the Neon `dev` branch (or Docker), an R2 dev bucket, email to a test inbox.
+- **Production:** Render web service and worker, the Neon `production` branch, the R2 production bucket.
+- Migrations run with Neon's direct URL as a release step before the new version starts.
+- Neon's point-in-time restore covers database mistakes; deleted CV files are not recoverable by design.
+
+## Milestones
+
+Ten steps to the MVP. Each one ends with working, tested endpoints.
+
+| # | Milestone | Covers | Done when |
+| --- | --- | --- | --- |
+| 0 | Foundations | New folder structure, `/v1`, new error format, OpenAPI docs, pino and Sentry, CI, Neon `dev` branch, fresh schema, R2 storage module, pg-boss and the worker process, dependency audit. | Health check, docs page and a test queue job all work, and CI passes. |
+| 1 | Identity | Every Auth and My account endpoint: sign-up, sign-in with two-step, refresh, sign-out and sign-out everywhere, email verification, forgot and reset password, change password, change email with undo, sessions, two-step setup with recovery codes, notification settings, data export and account deletion. Also the email provider, Turnstile, breached-password check, sign-in lockout, security emails, staff accounts, staff roles and permissions, audit log and the first super admin script. | Every account security rule has a passing test, and a user and a staff member can each sign in. |
+| 2 | Hiring accounts | Create company, agency and individual accounts; members and roles; invitations; join requests; domain verification by email; agency clients. | An owner can invite a lead hiring manager, who invites a team member. |
+| 3 | Jobs | Job posting with all fields, screening questions, stages, team assignment, external and private jobs, lifecycle and review queue, scam check, Nigerian locations and categories, public search. | A job can be drafted, reviewed, published, found in search and closed. |
+| 4 | Job seekers | Profiles, resume upload and storage, applying with a resume or profile only, screening answers, consent, seeker statuses, withdrawing, saved jobs, data export and account deletion. | A seeker can apply and follow the application through to a decision. |
+| 5 | Pipeline | Candidate lists with filters, moving between stages with history, rejection reasons, notes, ratings and tags, bulk actions, CV import with invitation emails and opt-out, resume download links, basic analytics. | A recruiter can run a full hiring process without AI. |
+| 6 | AI screening | Credit ledger and trial, screening prompt and schema, worker task, batch screening for imports, ranking, scanned PDFs, evaluation set, AI cost tracking for admins. | Applications are scored with explanations, credits are used and refunded correctly, and the evaluation set passes. |
+| 7 | Interviews | Fixed-time and pick-a-slot scheduling, participants, venue or link, rescheduling and cancelling, reminder emails with calendar attachments, scorecards. | A candidate can pick a slot and every participant gets the invite and reminders. |
+| 8 | Billing | Plans, Paystack checkout, webhooks, renewals and failed payments, plan allowances added to credits, billing page data for owners. | A test-mode subscription adds credits and a renewal adds more. |
+| 9 | Admin | Dashboard numbers, user and account management, merging duplicates, moderation queues, reports, site settings, AI and billing views. | Staff can verify, merge, block and moderate, with every action in the audit log. |
+| 10 | Launch | Antivirus scanning, file deletion tasks, rate limit tuning, security review, load test, production deploy on Render, monitoring alerts, backup and restore check. | Production is live and a restore has been tested. |
+
+## Decisions to confirm
+
+| Choice | Recommendation | Alternative |
+| --- | --- | --- |
+| File storage | Cloudflare R2 | Neon Object Storage, if its pricing works out, to keep everything on Neon |
+| Job queue | pg-boss on Postgres | BullMQ with Redis (Upstash), if the queue gets very busy |
+| Email provider | Resend | Brevo |
+| Hosting | Render (web service and worker) | Railway or Fly.io |
+| Phone verification | Wait until an SMS provider is chosen; until then rely on email verification and the review queue | Pay for an SMS provider now |
+| File retention | 6 months after a job closes for candidates not hired | Any period you prefer |
+| Password rules | At least 10 characters, no forced character mix, breached passwords refused (replaces the current 8 characters with a required mix) | Keep the current rules |
+
+> Phone verification is in the scope, but it needs SMS to send codes, and SMS was deferred. It's on hold until that's decided.
+
+Next step: milestone 0, restructuring the current backend onto this layout on a new branch.
