@@ -1,0 +1,72 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ApplicationStatus {
+  applied
+  interview
+  hired
+  rejected
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique // always stored lowercase
+  passwordHash String
+  createdAt    DateTime @default(now())
+  jobs         Job[]
+}
+
+model Job {
+  id               Int           @id @default(autoincrement())
+  identifier       String        @unique @default(uuid())
+  ownerId          Int
+  owner            User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  jobTitle         String
+  jobDescription   String
+  category         String
+  location         String
+  employmentType   String
+  experienceLevel  String
+  deadline         DateTime      @db.Date
+  responsibilities String
+  requirements     String
+  benefits         String
+  salaryMin        Int?
+  salaryMax        Int?
+  currency         String        @default("USD")
+  isActive         Boolean       @default(true)
+  isDeleted        Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  applications     Application[]
+
+  @@index([ownerId, isDeleted])
+}
+
+/// One candidate applying to one job. Candidate details live here rather than in
+/// a shared table, so a public upload can never change what another recruiter sees.
+model Application {
+  id             Int               @id @default(autoincrement())
+  identifier     String            @unique @default(uuid())
+  jobId          Int
+  job            Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status         ApplicationStatus @default(applied)
+  notes          String?
+  candidateName  String
+  candidateEmail String? // lowercase; null when none was found in the resume
+  candidatePhone String?
+  resumeText     String
+  resumeFileName String
+  resumeMimeType String
+  resumeFile     Bytes
+  appliedAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([jobId, candidateEmail])
+}
