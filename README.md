@@ -17,6 +17,7 @@ The AI ranks candidates and explains why. It never rejects anyone; a person make
 | --- | --- |
 | [docs/SCOPE.md](docs/SCOPE.md) | What the product does: roles, business model, features, roadmap and open questions |
 | [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md) | How it's built: architecture, data model, every API endpoint, CV storage, AI screening, security and the build milestones |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | Which milestone and task are in progress, and notes for later |
 
 Read both before changing code. When a decision changes, update those documents in the same pull request.
 
@@ -26,7 +27,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | Next: milestone 1 |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 1 |
 | 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
@@ -76,7 +77,7 @@ Then fill in `.env`:
 
 Never commit `.env`. It's already in `.gitignore`.
 
-> Use a Neon development branch (`neon checkout dev --create`), not `production`, for day-to-day work.
+> Work against the shared Neon `dev` branch, never `production`: run `neon checkout dev`, which points `.env` at it. The `dev` branch never expires. Any other branch you create with `neon checkout <name> --create` expires after 7 days, which suits short experiments.
 
 ### 3. Create the tables and start
 
