@@ -45,9 +45,9 @@ Already done: the database runs on Neon Postgres, with the app using the pooled 
 | Runtime | Node 22.12+, TypeScript, Express 5 |
 | Database | PostgreSQL on [Neon](https://neon.com), Prisma 7 with the `pg` driver |
 | Validation | Zod |
-| Planned | pg-boss (job queue), Cloudflare R2 (file storage), Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Sentry (error tracking), Render (hosting) |
+| Chosen, not built yet | pg-boss (job queue), Cloudflare R2 (file storage), Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Sentry (error tracking), Render (hosting) |
 
-The planned services are still to be confirmed; see "Decisions to confirm" in the technical plan.
+These were confirmed on 22 December 2026; see "Confirmed decisions" in the technical plan.
 
 ## Getting started
 

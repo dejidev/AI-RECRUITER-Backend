@@ -33,6 +33,7 @@ Companies, agencies and individuals post jobs for free and run their hiring pipe
 | Imported candidates | They get an email inviting them to create an account, with a data protection notice and an opt-out. |
 | Interviews | Scheduling, done the way the hiring manager chooses for each interview stage. |
 | AI decisions | The AI ranks and explains. It never rejects anyone automatically; a person makes every decision. |
+| Data retention | Files of candidates who aren't hired are deleted 6 months after the job closes. |
 | Not now | Identity (NIN) checks for individual hirers. SMS and WhatsApp are reviewed later. |
 
 ## Accounts and roles
@@ -347,6 +348,5 @@ No identity (NIN) checks for individual hirers for now. They can be added if sca
 | Trial size | About 25 screenings is the starting proposal. |
 | AI model | Start on Claude Opus 5.5, then test cheaper models on the same real resumes and switch only if the quality holds. |
 | Match check price | Per check or a monthly seeker plan, and how much. |
-| Data retention | How long candidate data from closed jobs and imported CVs is kept (6 months proposed). |
 | SMS and WhatsApp | Reviewed later, depending on getting a provider such as Termii. |
 | Profile autofill cost | Reading a seeker's resume to fill in their profile costs money, but job seekers don't pay. Decide whether the platform absorbs it. |

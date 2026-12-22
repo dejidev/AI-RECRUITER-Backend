@@ -10,7 +10,7 @@ The current backend (Express 5, TypeScript, Prisma 7, Postgres on Neon) is a sou
 Clients:           Web app (new frontend) · Admin console (staff only)
 Our services:      API (Express, /v1, OpenAPI) · Worker (queue jobs, schedules)
 Storage:           Postgres on Neon (data, queue, search) · Cloudflare R2 (CV files, logos)
-Outside services:  Claude API · Email (Resend or Brevo) · Paystack · Turnstile
+Outside services:  Claude API · Email (Resend) · Paystack · Turnstile
 ```
 
 ## Stack and services
@@ -25,7 +25,7 @@ Everything new has a free tier big enough for development and the first users.
 | Job queue | pg-boss | Runs on the Postgres we already have, so no Redis service to pay for or run. Handles retries, delays and schedules. |
 | File storage | Cloudflare R2 through the S3 SDK | 10 GB free and no download fees. S3-compatible, so moving to Neon Object Storage or AWS later is a configuration change. |
 | AI | Claude API, official `@anthropic-ai/sdk` | Structured output for reliable scores; Batch API for bulk imports at half price; prompt caching for repeated job descriptions. |
-| Email | Resend or Brevo | Both have free tiers and simple APIs. Sent through a notification layer so SMS can be added later. |
+| Email | Resend | Free tier and a simple API. Sent through a notification layer so SMS can be added later. |
 | Payments | Paystack subscriptions and webhooks | Naira billing; also covers Ghana, Kenya and South Africa. |
 | CAPTCHA | Cloudflare Turnstile | Free, and less annoying than image puzzles. |
 | Two-step verification | `otplib` (authenticator app codes) | Required for staff. |
@@ -376,7 +376,7 @@ Files go in object storage, and the database keeps only small records about them
 
 ### Deleting what's no longer needed
 
-- When a job closes, files of candidates who weren't hired get a `deleteAfter` date (proposed: 6 months).
+- When a job closes, files of candidates who weren't hired get a `deleteAfter` date 6 months later.
 - Deleting a seeker account deletes their files and profile at once.
 - Imported candidates who opt out are deleted from that hiring account.
 - A daily worker task deletes due files from R2 and clears their rows.
@@ -485,18 +485,18 @@ Ten steps to the MVP. Each one ends with working, tested endpoints.
 | 9 | Admin | Dashboard numbers, user and account management, merging duplicates, moderation queues, reports, site settings, AI and billing views. | Staff can verify, merge, block and moderate, with every action in the audit log. |
 | 10 | Launch | Antivirus scanning, file deletion tasks, rate limit tuning, security review, load test, production deploy on Render, monitoring alerts, backup and restore check. | Production is live and a restore has been tested. |
 
-## Decisions to confirm
+## Confirmed decisions
 
-| Choice | Recommendation | Alternative |
+Confirmed on 22 December 2026.
+
+| Choice | Decision | Fallback if it stops fitting |
 | --- | --- | --- |
-| File storage | Cloudflare R2 | Neon Object Storage, if its pricing works out, to keep everything on Neon |
+| File storage | Cloudflare R2 | Neon Object Storage or AWS S3 (same S3 interface) |
 | Job queue | pg-boss on Postgres | BullMQ with Redis (Upstash), if the queue gets very busy |
 | Email provider | Resend | Brevo |
 | Hosting | Render (web service and worker) | Railway or Fly.io |
-| Phone verification | Wait until an SMS provider is chosen; until then rely on email verification and the review queue | Pay for an SMS provider now |
-| File retention | 6 months after a job closes for candidates not hired | Any period you prefer |
-| Password rules | At least 10 characters, no forced character mix, breached passwords refused (replaces the current 8 characters with a required mix) | Keep the current rules |
-
-> Phone verification is in the scope, but it needs SMS to send codes, and SMS was deferred. It's on hold until that's decided.
+| Phone verification | On hold until an SMS provider is chosen; email verification and the review queue cover the risk until then | |
+| File retention | Files of candidates not hired are deleted 6 months after the job closes | |
+| Password rules | At least 10 characters, no forced character mix, breached passwords refused (replaces the prototype's 8 characters with a required mix) | |
 
 Next step: milestone 0, restructuring the current backend onto this layout on a new branch.
