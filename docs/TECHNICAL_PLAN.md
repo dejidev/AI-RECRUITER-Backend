@@ -449,7 +449,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 - Every query in hiring routes filters by the account id from the checked membership, never from the request body.
 - Uploaded files are checked by their content, not their name, and never served inline.
 - Scam phrase check on every job before it's published or sent to review.
-- Dependencies checked with `npm audit` in CI. The 4 high-severity warnings found during the Neon setup are reviewed in milestone 0.
+- Dependencies checked with `npm audit` in CI. The 4 high-severity warnings found during the Neon setup are fixed in milestone 1.
 
 ## Testing and deployment
 
@@ -469,21 +469,111 @@ The worker is a second process from the same codebase. It connects with Neon's d
 
 ## Milestones
 
-Ten steps to the MVP. Each one ends with working, tested endpoints.
+40 small milestones in 11 phases. Each milestone is one branch and one pull request into `master`, small enough to review in one sitting.
 
-| # | Milestone | Covers | Done when |
-| --- | --- | --- | --- |
-| 0 | Foundations | New folder structure, `/v1`, new error format, OpenAPI docs, pino and Sentry, CI, Neon `dev` branch, fresh schema, R2 storage module, pg-boss and the worker process, dependency audit. | Health check, docs page and a test queue job all work, and CI passes. |
-| 1 | Identity | Every Auth and My account endpoint: sign-up, sign-in with two-step, refresh, sign-out and sign-out everywhere, email verification, forgot and reset password, change password, change email with undo, sessions, two-step setup with recovery codes, notification settings, data export and account deletion. Also the email provider, Turnstile, breached-password check, sign-in lockout, security emails, staff accounts, staff roles and permissions, audit log and the first super admin script. | Every account security rule has a passing test, and a user and a staff member can each sign in. |
-| 2 | Hiring accounts | Create company, agency and individual accounts; members and roles; invitations; join requests; domain verification by email; agency clients. | An owner can invite a lead hiring manager, who invites a team member. |
-| 3 | Jobs | Job posting with all fields, screening questions, stages, team assignment, external and private jobs, lifecycle and review queue, scam check, Nigerian locations and categories, public search. | A job can be drafted, reviewed, published, found in search and closed. |
-| 4 | Job seekers | Profiles, resume upload and storage, applying with a resume or profile only, screening answers, consent, seeker statuses, withdrawing, saved jobs, data export and account deletion. | A seeker can apply and follow the application through to a decision. |
-| 5 | Pipeline | Candidate lists with filters, moving between stages with history, rejection reasons, notes, ratings and tags, bulk actions, CV import with invitation emails and opt-out, resume download links, basic analytics. | A recruiter can run a full hiring process without AI. |
-| 6 | AI screening | Credit ledger and trial, screening prompt and schema, worker task, batch screening for imports, ranking, scanned PDFs, evaluation set, AI cost tracking for admins. | Applications are scored with explanations, credits are used and refunded correctly, and the evaluation set passes. |
-| 7 | Interviews | Fixed-time and pick-a-slot scheduling, participants, venue or link, rescheduling and cancelling, reminder emails with calendar attachments, scorecards. | A candidate can pick a slot and every participant gets the invite and reminders. |
-| 8 | Billing | Plans, Paystack checkout, webhooks, renewals and failed payments, plan allowances added to credits, billing page data for owners. | A test-mode subscription adds credits and a renewal adds more. |
-| 9 | Admin | Dashboard numbers, user and account management, merging duplicates, moderation queues, reports, site settings, AI and billing views. | Staff can verify, merge, block and moderate, with every action in the audit log. |
-| 10 | Launch | Antivirus scanning, file deletion tasks, rate limit tuning, security review, load test, production deploy on Render, monitoring alerts, backup and restore check. | Production is live and a restore has been tested. |
+**How every milestone is built:**
+
+1. Before it starts, it's split into a few tasks in `docs/PROGRESS.md`, based on the code as it is then, not on guesses made now.
+2. Each task is one small change. It's checked by running the build and the tests, and it's committed only when both pass.
+3. If something fails or the plan turns out to be wrong, work stops and the problem is raised, rather than piling more changes on top.
+4. The milestone ends with a pull request. The next one starts only after it's merged.
+
+`docs/PROGRESS.md` records which milestone and task are in progress, so work can resume from git, not from memory.
+
+### Phase 1: Foundations
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 1 | Development setup: Neon `dev` branch, dependency audit fixes, `docs/PROGRESS.md` | Local work uses the `dev` branch, the production branch is untouched, and `npm audit` reports no high-severity issues |
+| 2 | New folder structure: move the existing code into `src/modules/`, with no change in behaviour | The existing tests pass unchanged |
+| 3 | `/v1` routing, the new error format and structured logging | Tests cover the new error shape and status codes |
+| 4 | Fresh schema: remove the prototype API and tables, add UUIDv7 ids and cursor pagination helpers | Migrations run on a clean database and the health check passes |
+| 5 | API documentation and CI: OpenAPI from the Zod schemas, GitHub Actions for type checks, tests and audit | `/v1/docs` loads and CI passes on a pull request |
+| 6 | File storage: R2 module, Document table, signed download links, fake storage for tests | Upload, hash reuse and download are tested |
+| 7 | Job queue and worker: pg-boss, the worker process, Sentry hook | A test job runs in the worker; the app runs with or without Sentry |
+
+### Phase 2: Identity
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 8 | Sign-up, sign-in, access and refresh tokens, sign-out, `GET`/`PATCH /me` | Refresh-token rotation and reuse detection are tested |
+| 9 | Email sending: Resend through the queue, email templates, email verification and resend | Verification works end to end with a fake email provider |
+| 10 | Passwords: new password rules with the breach check, forgot and reset, change password, sign-in lockout, Turnstile | Every password rule in "Account security rules" has a passing test |
+| 11 | Account changes: change email with undo, device list and sign-out, sign-out everywhere, security emails, notification settings | Each change sends the right security email in tests |
+| 12 | Two-step verification with recovery codes | Sign-in with a code and with a recovery code are tested |
+| 13 | Staff: staff accounts, roles and permissions, required two-step, super admin script, audit log | A permission check blocks a staff member without the permission |
+
+### Phase 3: Hiring accounts
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 14 | Hiring accounts: create the three kinds, profile, logo, lookup by name or domain | Each kind can be created and found |
+| 15 | Team: members, role permission checks, invitations, leaving, transferring ownership | An owner invites a lead hiring manager, who invites a team member |
+| 16 | Joining and verification: join requests, domain verification, agency clients, pipeline template | A matching work email is approved automatically |
+
+### Phase 4: Jobs
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 17 | Job drafts with every field; seeded categories, skills and Nigerian locations; list endpoints | A lead can create and edit a full draft |
+| 18 | Screening questions, stages and the job team | Stages can be added, reordered and deleted, moving candidates safely |
+| 19 | Job lifecycle: publish, review queue, scam check, pause, close, duplicate, automatic expiry | Each status change is tested, including expiry by the worker |
+| 20 | Public job board: search, job page, employer page, reporting a job | Search filters return the right jobs |
+
+### Phase 5: Job seekers
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 21 | Seeker profile and resumes: upload, storage and text extraction in the worker | A resume uploads, is stored once and has its text extracted |
+| 22 | Applying and tracking: resume or profile, screening answers, consent, statuses, withdrawing, saved jobs | A seeker applies and sees the status change as the recruiter moves them |
+
+### Phase 6: Pipeline
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 23 | Applicants: list with filters, detail, moving between stages with history, rejecting, bulk actions | A recruiter moves a candidate from Applied to Hired |
+| 24 | Working with candidates: notes, ratings, tags, resume download links, candidate records | Team members see only the jobs they're assigned to |
+| 25 | CV import: many files or a zip, invitation emails, opt-out | An imported candidate can opt out and is removed |
+| 26 | In-app notifications and basic analytics | The funnel numbers match the test data |
+| 27 | Data export and account deletion | Deletion removes personal data and files after the grace period |
+
+### Phase 7: AI screening
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 28 | Credit ledger and free trial | Credits are granted once, used and refunded correctly |
+| 29 | AI screening of applications: prompt, schema, worker task, ranking, re-screening | A real resume is scored with explanations (needs Claude API access) |
+| 30 | Batch screening for imports, scanned CVs, platform AI budget, evaluation set | The evaluation set passes and the budget cap pauses screening |
+
+### Phase 8: Interviews
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 31 | Scheduling: fixed time and pick a slot, interviewers, candidate responses, calendar view | A candidate picks a slot and the interview is booked |
+| 32 | Changes and follow-up: reschedule, cancel, reminders with calendar files, scorecards, outcomes | Reminders are sent and cancelled correctly when an interview moves |
+
+### Phase 9: Billing
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 33 | Plans, Paystack checkout, webhook signature check, activating subscriptions | A test-mode payment activates a subscription and adds credits |
+| 34 | Renewals, failed payments, changing plan, cancelling, card update, payment history | A repeated webhook does nothing, and a renewal adds credits |
+
+### Phase 10: Admin
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 35 | Users and staff: dashboard numbers, user search and status changes, staff management | Every staff action appears in the audit log |
+| 36 | Hiring account tools: verify, block, suspend, merge, mark distinct, transfer ownership, credits | A merge moves jobs, members, candidates and credits |
+| 37 | Moderation and settings: job review queue, take-downs, reports, site settings, lists, AI and billing views | A rejected job's poster receives the reason |
+
+### Phase 11: Launch
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| 38 | File retention tasks and antivirus scanning | Due files are deleted and an infected test file is refused |
+| 39 | Security review, rate limit tuning, load test | Findings are fixed and the load test meets its target |
+| 40 | Production deploy on Render, monitoring alerts, backup and restore test | Production is live and a restore has been tested |
 
 ## Confirmed decisions
 
@@ -499,4 +589,4 @@ Confirmed on 22 December 2026.
 | File retention | Files of candidates not hired are deleted 6 months after the job closes | |
 | Password rules | At least 10 characters, no forced character mix, breached passwords refused (replaces the prototype's 8 characters with a required mix) | |
 
-Next step: milestone 0, restructuring the current backend onto this layout on a new branch.
+Next step: milestone 1, development setup, on its own branch.

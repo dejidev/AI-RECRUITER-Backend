@@ -22,19 +22,21 @@ Read both before changing code. When a decision changes, update those documents 
 
 ### Milestones
 
-| # | Milestone | Status |
+The build is split into 40 small milestones in 11 phases. Each milestone is one pull request. The full list, with what "done" means for each, is in the technical plan under "Milestones".
+
+| Phase | Milestones | Status |
 | --- | --- | --- |
-| 0 | Foundations: new structure, `/v1` API, docs, CI, file storage, job queue | Next |
-| 1 | Identity: sign-up, sign-in, password reset and change, email change, two-step verification, sessions, staff roles | Planned |
-| 2 | Hiring accounts: companies, agencies, individuals, team roles, invitations | Planned |
-| 3 | Jobs: posting, screening questions, stages, review queue, public search | Planned |
-| 4 | Job seekers: profiles, resumes, applying, tracking | Planned |
-| 5 | Pipeline: moving candidates, notes, ratings, bulk actions, CV import | Planned |
-| 6 | AI screening: credits, trial, scoring, batch screening | Planned |
-| 7 | Interviews: scheduling, reminders, scorecards | Planned |
-| 8 | Billing: Paystack subscriptions | Planned |
-| 9 | Admin: staff tools, moderation, merges | Planned |
-| 10 | Launch: hardening and production deploy | Planned |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | Next: milestone 1 |
+| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
+| 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
+| 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
+| 5. Job seekers: profiles, resumes, applying | 21–22 | Planned |
+| 6. Pipeline: candidates, CV import, notifications, data rights | 23–27 | Planned |
+| 7. AI screening: credits, scoring, batch screening | 28–30 | Planned |
+| 8. Interviews: scheduling, reminders, scorecards | 31–32 | Planned |
+| 9. Billing: Paystack subscriptions | 33–34 | Planned |
+| 10. Admin: staff tools, moderation, merges | 35–37 | Planned |
+| 11. Launch: hardening and production deploy | 38–40 | Planned |
 
 Already done: the database runs on Neon Postgres, with the app using the pooled connection and migrations using the direct one.
 
@@ -121,7 +123,7 @@ The rebuild moves to one folder per feature under `src/modules/` (auth, accounts
 
 ## Current prototype API
 
-These endpoints exist today. They are all replaced in milestone 0 onwards by the `/v1` API in the technical plan, so don't build new features on them.
+These endpoints exist today. They are removed in milestone 4 and replaced, milestone by milestone, by the `/v1` API in the technical plan, so don't build new features on them.
 
 All paths start with `/interface`, and signed-in requests send the sign-in token in the `Authorization` header.
 
