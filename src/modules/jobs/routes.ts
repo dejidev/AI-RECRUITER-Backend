@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
-import { env } from "../env.js";
-import type { Job } from "../generated/prisma/client.js";
-import { db } from "../lib/db.js";
-import { HttpError, ok } from "../lib/http.js";
-import { currentUserId, requireAuth } from "../middleware/auth.js";
+import { env } from "../../env.js";
+import type { Job } from "../../generated/prisma/client.js";
+import { db } from "../../lib/db.js";
+import { HttpError, ok } from "../../lib/http.js";
+import { currentUserId, requireAuth } from "../../middleware/auth.js";
 
 export const jobsRouter = Router();
 jobsRouter.use(requireAuth);

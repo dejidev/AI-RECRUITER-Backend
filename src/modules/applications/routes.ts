@@ -1,12 +1,12 @@
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { ApplicationStatus, Prisma } from "../generated/prisma/client.js";
-import { db } from "../lib/db.js";
-import { HttpError, ok } from "../lib/http.js";
-import { parseResume } from "../lib/resume.js";
-import { currentUserId, requireAuth } from "../middleware/auth.js";
-import { limit } from "../middleware/rate-limit.js";
+import { ApplicationStatus, Prisma } from "../../generated/prisma/client.js";
+import { db } from "../../lib/db.js";
+import { HttpError, ok } from "../../lib/http.js";
+import { parseResume } from "../../lib/resume.js";
+import { currentUserId, requireAuth } from "../../middleware/auth.js";
+import { limit } from "../../middleware/rate-limit.js";
 
 export const applicationsRouter = Router();
 
