@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Prisma } from "../generated/prisma/client.js";
-import { db } from "../lib/db.js";
-import { HttpError, ok } from "../lib/http.js";
-import { hashPassword, verifyPassword } from "../lib/password.js";
-import { createToken } from "../middleware/auth.js";
-import { limit } from "../middleware/rate-limit.js";
+import { Prisma } from "../../generated/prisma/client.js";
+import { db } from "../../lib/db.js";
+import { HttpError, ok } from "../../lib/http.js";
+import { createToken } from "../../middleware/auth.js";
+import { limit } from "../../middleware/rate-limit.js";
+import { hashPassword, verifyPassword } from "./password.js";
 
 export const authRouter = Router();
 authRouter.use(limit(20, 15));

@@ -2,11 +2,27 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 1, development setup
+## Current: milestone 2, new folder structure
 
-Branch: `milestone-1-dev-setup`
+Branch: `milestone-2-folder-structure`, built on top of `milestone-1-dev-setup` until that is merged.
 
-**Done when:** local work uses the Neon `dev` branch, the production branch is untouched, and `npm audit` reports no high-severity issues.
+**Done when:** the existing tests pass unchanged.
+
+The prototype routes are deleted in milestone 4, so this milestone only moves them. Splitting code into `routes.ts`, `service.ts` and `schemas.ts` starts with the new features from milestone 8.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Move the auth code into `src/modules/auth/` | Done | `routes/auth.ts` became `modules/auth/routes.ts`, and `lib/password.ts` became `modules/auth/password.ts`. Only import paths changed. |
+| 2. Move the jobs and applications routes into `src/modules/` | In progress | |
+| 3. Move resume text extraction into `src/modules/documents/` | To do | |
+| 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | To do | |
+| 5. Update the README's structure section | To do | |
+
+## Waiting to be merged
+
+### Milestone 1, development setup
+
+Branch `milestone-1-dev-setup`, pushed to GitHub; pull request not opened yet.
 
 | Task | Status | Notes |
 | --- | --- | --- |
@@ -15,12 +31,10 @@ Branch: `milestone-1-dev-setup`
 | 3. Stop tests from migrating the wrong database | Done | Found while running task 2's tests. `prisma.config.ts` filled `DATABASE_URL_UNPOOLED` in from `.env`, so `npm test` applied migrations to the Neon `dev` branch instead of the local test database (nothing was pending, so nothing changed). It now skips `.env` when the command already sets `DATABASE_URL`. Verified: tests migrate `ai_recruiter_test` on `localhost:5433`, and plain Prisma commands still use `dev`. |
 | 4. Add this progress file and update the README for the `dev` branch | Done | |
 
-Next: open the pull request for milestone 1.
-
 ## Notes for later
 
 - **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **`@neon/config` and `@neon/env`** were added to `dependencies` by `neon init`. `@neon/config` is only used by `neon.ts`, so it can probably move to `devDependencies` during milestone 2.
+- **Running tests** needs Docker Desktop open and `npm run db:up` done first.
 
 ## Completed milestones
 
