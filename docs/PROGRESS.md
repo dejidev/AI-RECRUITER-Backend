@@ -14,8 +14,8 @@ The prototype routes are deleted in milestone 4, so this milestone only moves th
 | --- | --- | --- |
 | 1. Move the auth code into `src/modules/auth/` | Done | `routes/auth.ts` became `modules/auth/routes.ts`, and `lib/password.ts` became `modules/auth/password.ts`. Only import paths changed. |
 | 2. Move the jobs and applications routes into `src/modules/` | Done | Now `modules/jobs/routes.ts` and `modules/applications/routes.ts`; `src/routes/` is gone. The applications file stays whole even though its recruiter-side routes belong in `pipeline/` in the new design, because milestone 4 deletes it. |
-| 3. Move resume text extraction into `src/modules/documents/` | In progress | |
-| 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | To do | |
+| 3. Move resume text extraction into `src/modules/documents/` | Done | `lib/resume.ts` became `modules/documents/resume.ts`. `src/lib/` now holds only shared code (`db.ts`, `http.ts`). |
+| 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | In progress | |
 | 5. Update the README's structure section | To do | |
 
 ## Waiting to be merged
