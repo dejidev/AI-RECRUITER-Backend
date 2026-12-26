@@ -25,6 +25,7 @@ The prototype code is deleted in milestone 4, so it is only split along the laye
 | 9. Jobs into MVC folders | To do | |
 | 10. Applications and CV parsing into MVC folders; remove `src/modules/` | To do | |
 | 11. Update the README's structure section for MVC | To do | |
+| 12. Give Prisma commands 60 seconds to connect | Done | Found during task 8: tests failed with P1001 ("can't reach database"). On a slow internet connection, connecting to Neon took 10 to 39 seconds, and Prisma's command-line tool gives up after 5. `prisma.config.ts` now adds `connect_timeout=60` unless the URL sets its own. This is done in code because `neon checkout` rewrites `.env`. The running app was not affected: its database driver has no connection time limit. |
 
 ## Waiting to be merged
 
@@ -42,6 +43,8 @@ Branch `milestone-1-dev-setup`, pushed to GitHub; pull request not opened yet.
 ## Notes for later
 
 - **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
+- **App database time limits:** the app's `pg` driver waits forever for a connection by default. Add a connection and query time limit along with logging (milestone 3), so a stuck database gives a clear error instead of hanging requests.
+- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 - **npm install scripts:** npm warns that `prisma`, `@prisma/engines` and `esbuild` have install scripts not yet covered by `allowScripts`. Everything works locally because they were installed earlier. Check it on the first clean `npm ci` in CI (milestone 5).
 
 ## Completed milestones
