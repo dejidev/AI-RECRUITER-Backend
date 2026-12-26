@@ -27,7 +27,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 1 |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 2 (milestone 1 waiting to be merged) |
 | 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
@@ -120,16 +120,20 @@ Current layout:
 src/
   app.ts, server.ts   Express setup and startup
   env.ts              environment validation
-  lib/                database, errors, passwords, resume text extraction
+  lib/                shared code: database client, error responses
   middleware/         auth, errors, rate limits
-  routes/             auth, jobs, applications (prototype API)
+  modules/            one folder per feature
+    auth/             sign-up, sign-in, password hashing
+    jobs/             job posts (prototype API)
+    applications/     applying and reviewing applicants (prototype API)
+    documents/        CV file-type check and text extraction
 prisma/               schema and migrations
 test/                 API tests
-docs/                 product scope and technical plan
+docs/                 product scope, technical plan, progress
 neon.ts               Neon project configuration
 ```
 
-The rebuild moves to one folder per feature under `src/modules/` (auth, accounts, seekers, jobs, applications, pipeline, ai, interviews, billing, notifications, admin, documents), plus a separate worker process. See "Code structure" in the technical plan.
+Each feature lives in its own folder under `src/modules/`. The other modules in the plan (accounts, seekers, pipeline, ai, interviews, billing, notifications, admin) arrive with their milestones, along with a separate worker process for background jobs. See "Code structure" in the technical plan.
 
 ## Current prototype API
 

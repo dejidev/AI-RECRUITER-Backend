@@ -17,7 +17,11 @@ The prototype routes are deleted in milestone 4, so this milestone only moves th
 | 3. Move resume text extraction into `src/modules/documents/` | Done | `lib/resume.ts` became `modules/documents/resume.ts`. `src/lib/` now holds only shared code (`db.ts`, `http.ts`). |
 | 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | Done | New `clean` script; `build` runs it first, so files from moved or deleted code (the old `dist/routes/`) no longer linger. `@neon/config` and `@neon/env` are only used by the Neon CLI, never by the app. `neon.ts` is now type-checked. |
 | 5. Run tests on Neon instead of Docker | Done | Docker Desktop was using too much internet data. Tests now use a separate `ai_recruiter_test` database on the Neon `dev` branch, so the test file's "database name must end in `_test`" guard still applies and the tests are unchanged. `.env.test` now holds a password, so it is gitignored; `.env.test.example` explains how to fill it in. `docker-compose.yml` and the `db:up`/`db:down` scripts are gone. Verified with Docker fully stopped: all 6 tests pass (about 85 seconds, against about 15 locally), plain Prisma commands still target `neondb` on `dev`, and the built server answers `/health`. |
-| 6. Update the README's structure section | In progress | The Docker parts of the README changed with task 5. |
+| 6. Update the README's structure section | Done | The Docker parts of the README changed with task 5. |
+
+All tasks are done. The "done when" test holds: `test/` is byte-for-byte the same as in milestone 1, and all 6 tests pass. Source changes are only file moves and import paths.
+
+**Next:** push this branch and open its pull request. It is built on milestone 1, so merge milestone 1 first. Milestone 3 (`/v1` routing, the new error format, logging) starts after both are merged.
 
 ## Waiting to be merged
 
