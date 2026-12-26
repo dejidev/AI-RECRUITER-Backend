@@ -1,29 +1,10 @@
-import { Router } from "express";
-import { z } from "zod";
-import { Prisma } from "../../generated/prisma/client.js";
-import { db } from "../../lib/db.js";
-import { HttpError, ok } from "../../lib/http.js";
-import { createToken } from "../../middleware/auth.js";
-import { limit } from "../../middleware/rate-limit.js";
-import { hashPassword, verifyPassword } from "./password.js";
-
-export const authRouter = Router();
-authRouter.use(limit(20, 15));
-
-const email = z.string().trim().toLowerCase().pipe(z.email("Please enter a valid email"));
-
-const signUpSchema = z.object({
-  email,
-  password: z
-    .string()
-    .min(8, "must be at least 8 characters")
-    .max(128)
-    .regex(/[a-z]/, "needs a lowercase letter")
-    .regex(/[A-Z]/, "needs an uppercase letter")
-    .regex(/\d/, "needs a number")
-    .regex(/[^A-Za-z\d]/, "needs a special character"),
-});
-const signInSchema = z.object({ email, password: z.string().min(1).max(128) });
+import type { RequestHandler } from "express";
+import { Prisma } from "../generated/prisma/client.js";
+import { db } from "../lib/db.js";
+import { HttpError, ok } from "../lib/http.js";
+import { hashPassword, verifyPassword } from "../lib/password.js";
+import { createToken } from "../middleware/auth.js";
+import { signInSchema, signUpSchema } from "../schemas/auth.schema.js";
 
 // The frontend reads the email from `userId`.
 const session = (user: { id: number; email: string }, message: string) => ({
@@ -32,7 +13,7 @@ const session = (user: { id: number; email: string }, message: string) => ({
   token: createToken(user.id),
 });
 
-authRouter.post("/sign-up", async (req, res) => {
+export const signUp: RequestHandler = async (req, res) => {
   const input = signUpSchema.parse(req.body);
   const passwordHash = await hashPassword(input.password);
   try {
@@ -44,15 +25,15 @@ authRouter.post("/sign-up", async (req, res) => {
     }
     throw err;
   }
-});
+};
 
 // Checked when the email is unknown, so both cases take the same time.
 const dummyHash = hashPassword("not a real password");
 
-authRouter.post("/sign-in", async (req, res) => {
+export const signIn: RequestHandler = async (req, res) => {
   const input = signInSchema.parse(req.body);
   const user = await db.user.findUnique({ where: { email: input.email } });
   const valid = await verifyPassword(input.password, user?.passwordHash ?? (await dummyHash));
   if (!user || !valid) throw new HttpError(401, "Invalid Credentials");
   ok(res, session(user, "Signed in"));
-});
+};

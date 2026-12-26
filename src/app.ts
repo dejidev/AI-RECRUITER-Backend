@@ -6,7 +6,7 @@ import { db } from "./lib/db.js";
 import { ok } from "./lib/http.js";
 import { requireAuth } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
-import { authRouter } from "./modules/auth/routes.js";
+import { authRouter } from "./routes/auth.routes.js";
 import { applicationsRouter } from "./modules/applications/routes.js";
 import { jobsRouter } from "./modules/jobs/routes.js";
 

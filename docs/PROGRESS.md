@@ -21,8 +21,8 @@ The prototype code is deleted in milestone 4, so it is only split along the laye
 | 5. Run tests on Neon instead of Docker | Done | Docker Desktop was using too much internet data. Tests now use a separate `ai_recruiter_test` database on the Neon `dev` branch, so the test file's "database name must end in `_test`" guard still applies and the tests are unchanged. `.env.test` now holds a password, so it is gitignored; `.env.test.example` explains how to fill it in. `docker-compose.yml` and the `db:up`/`db:down` scripts are gone. Verified with Docker fully stopped: all 6 tests pass (about 85 seconds, against about 15 locally), plain Prisma commands still target `neondb` on `dev`, and the built server answers `/health`. |
 | 6. Update the README's structure section | Replaced | By task 11. |
 | 7. Switch the plan to MVC | Done | "Code structure" in the technical plan now describes the MVC folders, the rules for each layer and how MVC maps to an API. |
-| 8. Auth into MVC folders | In progress | |
-| 9. Jobs into MVC folders | To do | |
+| 8. Auth into MVC folders | Done | `routes/auth.routes.ts` (URLs and rate limit), `controllers/auth.controller.ts` (sign-up and sign-in handlers, unchanged), `schemas/auth.schema.ts` (request validation). Password hashing moved back to `lib/password.ts`, since it is a shared helper. |
+| 9. Jobs into MVC folders | In progress | |
 | 10. Applications and CV parsing into MVC folders; remove `src/modules/` | To do | |
 | 11. Update the README's structure section for MVC | To do | |
 | 12. Give Prisma commands 60 seconds to connect | Done | Found during task 8: tests failed with P1001 ("can't reach database"). On a slow internet connection, connecting to Neon took 10 to 39 seconds, and Prisma's command-line tool gives up after 5. `prisma.config.ts` now adds `connect_timeout=60` unless the URL sets its own. This is done in code because `neon checkout` rewrites `.env`. The running app was not affected: its database driver has no connection time limit. |
