@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "tsx watch --env-file=.env src/server.ts",
-    "build": "prisma generate && tsc -p tsconfig.build.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "db:up": "docker compose up -d --wait",
@@ -19,8 +20,6 @@
     "test": "node --env-file=.env.test node_modules/prisma/build/index.js migrate deploy && node --env-file=.env.test --import tsx --test test/api.test.ts"
   },
   "dependencies": {
-    "@neon/config": "^1.18.2",
-    "@neon/env": "^2.1.31",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "cors": "^2.8.6",
@@ -34,6 +33,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@neon/config": "^1.18.2",
+    "@neon/env": "^2.1.31",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",

@@ -15,8 +15,9 @@ The prototype routes are deleted in milestone 4, so this milestone only moves th
 | 1. Move the auth code into `src/modules/auth/` | Done | `routes/auth.ts` became `modules/auth/routes.ts`, and `lib/password.ts` became `modules/auth/password.ts`. Only import paths changed. |
 | 2. Move the jobs and applications routes into `src/modules/` | Done | Now `modules/jobs/routes.ts` and `modules/applications/routes.ts`; `src/routes/` is gone. The applications file stays whole even though its recruiter-side routes belong in `pipeline/` in the new design, because milestone 4 deletes it. |
 | 3. Move resume text extraction into `src/modules/documents/` | Done | `lib/resume.ts` became `modules/documents/resume.ts`. `src/lib/` now holds only shared code (`db.ts`, `http.ts`). |
-| 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | In progress | |
-| 5. Update the README's structure section | To do | |
+| 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | Done | New `clean` script; `build` runs it first, so files from moved or deleted code (the old `dist/routes/`) no longer linger. `@neon/config` and `@neon/env` are only used by the Neon CLI, never by the app. `neon.ts` is now type-checked. |
+| 5. Run tests on Neon instead of Docker | In progress | Docker Desktop was using too much internet data. |
+| 6. Update the README: structure section, no Docker | To do | |
 
 ## Waiting to be merged
 
@@ -34,7 +35,7 @@ Branch `milestone-1-dev-setup`, pushed to GitHub; pull request not opened yet.
 ## Notes for later
 
 - **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **Running tests** needs Docker Desktop open and `npm run db:up` done first.
+- **npm install scripts:** npm warns that `prisma`, `@prisma/engines` and `esbuild` have install scripts not yet covered by `allowScripts`. Everything works locally because they were installed earlier. Check it on the first clean `npm ci` in CI (milestone 5).
 
 ## Completed milestones
 
