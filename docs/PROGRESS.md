@@ -24,8 +24,12 @@ The prototype code is deleted in milestone 4, so it is only split along the laye
 | 8. Auth into MVC folders | Done | `routes/auth.routes.ts` (URLs and rate limit), `controllers/auth.controller.ts` (sign-up and sign-in handlers, unchanged), `schemas/auth.schema.ts` (request validation). Password hashing moved back to `lib/password.ts`, since it is a shared helper. |
 | 9. Jobs into MVC folders | Done | `routes/jobs.routes.ts`, `controllers/jobs.controller.ts` (the five handlers, unchanged) and `schemas/jobs.schema.ts`. Handlers that read `:id` are typed `RequestHandler<{ id: string }>`, because Express only works that type out by itself when the handler is written inside the route. |
 | 10. Applications and CV parsing into MVC folders; remove `src/modules/` | Done | `routes/applications.routes.ts`, `controllers/applications.controller.ts` (handlers unchanged), `schemas/applications.schema.ts`. CV parsing became `services/resume.service.ts`, the first service. The upload settings moved to `middleware/upload.ts`. The "is the job still open" check stays in the controller because it queries the database. `src/modules/` is gone. |
-| 11. Update the README's structure section for MVC | In progress | |
+| 11. Update the README's structure section for MVC | Done | |
 | 12. Give Prisma commands 60 seconds to connect | Done | Found during task 8: tests failed with P1001 ("can't reach database"). On a slow internet connection, connecting to Neon took 10 to 39 seconds, and Prisma's command-line tool gives up after 5. `prisma.config.ts` now adds `connect_timeout=60` unless the URL sets its own. This is done in code because `neon checkout` rewrites `.env`. The running app was not affected: its database driver has no connection time limit. |
+
+All tasks are done. The "done when" test holds: `test/` is byte-for-byte the same as in milestone 1, and all 6 tests pass. The prototype's handlers were moved into controllers without changes.
+
+**Next:** push this branch and open its pull request. It is built on milestone 1, so merge milestone 1 first. Milestone 3 (`/v1` routing, the new error format, logging) starts after both are merged.
 
 ## Waiting to be merged
 

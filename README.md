@@ -114,26 +114,31 @@ Then fill in the two URLs in `.env.test` using the `neon cs` commands written in
 
 ## Project structure
 
-Current layout:
+The code follows MVC, with one folder per layer:
 
 ```
 src/
   app.ts, server.ts   Express setup and startup
   env.ts              environment validation
-  lib/                shared code: database client, error responses
-  middleware/         auth, errors, rate limits
-  modules/            one folder per feature
-    auth/             sign-up, sign-in, password hashing
-    jobs/             job posts (prototype API)
-    applications/     applying and reviewing applicants (prototype API)
-    documents/        CV file-type check and text extraction
-prisma/               schema and migrations
+  routes/             which URL goes to which controller, with its middleware
+  controllers/        handle each request and send the JSON response
+  services/           business rules (today: CV file-type check and text extraction)
+  schemas/            request validation (Zod)
+  middleware/         sign-in check, errors, rate limits, uploads
+  lib/                shared helpers: database client, error responses, password hashing
+prisma/
+  schema.prisma       the models: every table and relation
+  migrations/
 test/                 API tests
 docs/                 product scope, technical plan, progress
 neon.ts               Neon project configuration
 ```
 
-Each feature lives in its own folder under `src/modules/`. The other modules in the plan (accounts, seekers, pipeline, ai, interviews, billing, notifications, admin) arrive with their milestones, along with a separate worker process for background jobs. See "Code structure" in the technical plan.
+Each feature has one file per layer, named after it. Jobs, for example, are `routes/jobs.routes.ts`, `controllers/jobs.controller.ts` and `schemas/jobs.schema.ts`.
+
+A request travels: route → middleware → controller → service → database, and the controller sends back the result. In an API, the "view" of MVC is that JSON response; the screens are the separate frontend.
+
+The other features in the plan (accounts, seekers, pipeline, ai, interviews, billing, notifications, admin) add their files as their milestones arrive, along with a `queue/` folder and a separate worker process for background jobs. See "Code structure" in the technical plan for the rules each layer follows.
 
 ## Current prototype API
 
