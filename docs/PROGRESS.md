@@ -22,8 +22,8 @@ The prototype code is deleted in milestone 4, so it is only split along the laye
 | 6. Update the README's structure section | Replaced | By task 11. |
 | 7. Switch the plan to MVC | Done | "Code structure" in the technical plan now describes the MVC folders, the rules for each layer and how MVC maps to an API. |
 | 8. Auth into MVC folders | Done | `routes/auth.routes.ts` (URLs and rate limit), `controllers/auth.controller.ts` (sign-up and sign-in handlers, unchanged), `schemas/auth.schema.ts` (request validation). Password hashing moved back to `lib/password.ts`, since it is a shared helper. |
-| 9. Jobs into MVC folders | In progress | |
-| 10. Applications and CV parsing into MVC folders; remove `src/modules/` | To do | |
+| 9. Jobs into MVC folders | Done | `routes/jobs.routes.ts`, `controllers/jobs.controller.ts` (the five handlers, unchanged) and `schemas/jobs.schema.ts`. Handlers that read `:id` are typed `RequestHandler<{ id: string }>`, because Express only works that type out by itself when the handler is written inside the route. |
+| 10. Applications and CV parsing into MVC folders; remove `src/modules/` | In progress | |
 | 11. Update the README's structure section for MVC | To do | |
 | 12. Give Prisma commands 60 seconds to connect | Done | Found during task 8: tests failed with P1001 ("can't reach database"). On a slow internet connection, connecting to Neon took 10 to 39 seconds, and Prisma's command-line tool gives up after 5. `prisma.config.ts` now adds `connect_timeout=60` unless the URL sets its own. This is done in code because `neon checkout` rewrites `.env`. The running app was not affected: its database driver has no connection time limit. |
 

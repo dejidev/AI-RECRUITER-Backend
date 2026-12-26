@@ -8,7 +8,7 @@ import { requireAuth } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { applicationsRouter } from "./modules/applications/routes.js";
-import { jobsRouter } from "./modules/jobs/routes.js";
+import { jobsRouter } from "./routes/jobs.routes.js";
 
 export const app = express();
 app.set("trust proxy", env.TRUST_PROXY);
