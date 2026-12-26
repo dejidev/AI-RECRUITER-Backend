@@ -1,6 +1,6 @@
 import { extractText, getDocumentProxy } from "unpdf";
 import WordExtractor from "word-extractor";
-import { HttpError } from "../../lib/http.js";
+import { HttpError } from "../lib/http.js";
 
 const TYPES = {
   pdf: { magic: "25504446", mime: "application/pdf" },

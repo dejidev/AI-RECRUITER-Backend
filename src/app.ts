@@ -7,7 +7,7 @@ import { ok } from "./lib/http.js";
 import { requireAuth } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { authRouter } from "./routes/auth.routes.js";
-import { applicationsRouter } from "./modules/applications/routes.js";
+import { applicationsRouter } from "./routes/applications.routes.js";
 import { jobsRouter } from "./routes/jobs.routes.js";
 
 export const app = express();
