@@ -8,20 +8,23 @@ Branch: `milestone-2-folder-structure`, built on top of `milestone-1-dev-setup` 
 
 **Done when:** the existing tests pass unchanged.
 
-The prototype routes are deleted in milestone 4, so this milestone only moves them. Splitting code into `routes.ts`, `service.ts` and `schemas.ts` starts with the new features from milestone 8.
+On 26 December 2026 the structure changed from one folder per feature (`src/modules/`) to MVC: one folder per layer (`routes/`, `controllers/`, `services/`, `schemas/`). Tasks 1 to 3 and 6 built the first layout. Tasks 8 to 11 replace it, so the pull request only shows the MVC result.
+
+The prototype code is deleted in milestone 4, so it is only split along the layers, not rewritten. Its handlers move into controllers unchanged, so they still query the database directly. New features follow every layer rule from milestone 8.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Move the auth code into `src/modules/auth/` | Done | `routes/auth.ts` became `modules/auth/routes.ts`, and `lib/password.ts` became `modules/auth/password.ts`. Only import paths changed. |
-| 2. Move the jobs and applications routes into `src/modules/` | Done | Now `modules/jobs/routes.ts` and `modules/applications/routes.ts`; `src/routes/` is gone. The applications file stays whole even though its recruiter-side routes belong in `pipeline/` in the new design, because milestone 4 deletes it. |
-| 3. Move resume text extraction into `src/modules/documents/` | Done | `lib/resume.ts` became `modules/documents/resume.ts`. `src/lib/` now holds only shared code (`db.ts`, `http.ts`). |
+| 1. Move the auth code into `src/modules/auth/` | Replaced | By task 8. |
+| 2. Move the jobs and applications routes into `src/modules/` | Replaced | By tasks 9 and 10. |
+| 3. Move resume text extraction into `src/modules/documents/` | Replaced | By task 10. |
 | 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | Done | New `clean` script; `build` runs it first, so files from moved or deleted code (the old `dist/routes/`) no longer linger. `@neon/config` and `@neon/env` are only used by the Neon CLI, never by the app. `neon.ts` is now type-checked. |
 | 5. Run tests on Neon instead of Docker | Done | Docker Desktop was using too much internet data. Tests now use a separate `ai_recruiter_test` database on the Neon `dev` branch, so the test file's "database name must end in `_test`" guard still applies and the tests are unchanged. `.env.test` now holds a password, so it is gitignored; `.env.test.example` explains how to fill it in. `docker-compose.yml` and the `db:up`/`db:down` scripts are gone. Verified with Docker fully stopped: all 6 tests pass (about 85 seconds, against about 15 locally), plain Prisma commands still target `neondb` on `dev`, and the built server answers `/health`. |
-| 6. Update the README's structure section | Done | The Docker parts of the README changed with task 5. |
-
-All tasks are done. The "done when" test holds: `test/` is byte-for-byte the same as in milestone 1, and all 6 tests pass. Source changes are only file moves and import paths.
-
-**Next:** push this branch and open its pull request. It is built on milestone 1, so merge milestone 1 first. Milestone 3 (`/v1` routing, the new error format, logging) starts after both are merged.
+| 6. Update the README's structure section | Replaced | By task 11. |
+| 7. Switch the plan to MVC | Done | "Code structure" in the technical plan now describes the MVC folders, the rules for each layer and how MVC maps to an API. |
+| 8. Auth into MVC folders | In progress | |
+| 9. Jobs into MVC folders | To do | |
+| 10. Applications and CV parsing into MVC folders; remove `src/modules/` | To do | |
+| 11. Update the README's structure section for MVC | To do | |
 
 ## Waiting to be merged
 

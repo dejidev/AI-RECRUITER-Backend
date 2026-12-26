@@ -35,40 +35,47 @@ Everything new has a free tier big enough for development and the first users.
 
 ## Code structure
 
-Group code by feature, not by file type, so each area of the product lives in one folder.
+MVC: code is grouped by its job (routes, controllers, services, schemas), with one folder per layer. Decided on 26 December 2026; it replaced the one-folder-per-feature layout planned first.
 
 ```
 src/
-  app.ts            express setup, /v1 router
+  app.ts            express setup, mounts every route under /v1
   server.ts         starts the API
   worker.ts         starts the queue worker
   env.ts            validated settings
-  lib/              db, http errors, logger, storage,
-                    queue, email, crypto, pagination
-  middleware/       auth, permissions, errors, limits
-  modules/
-    auth/           sign-up, sessions, reset, 2FA
-    accounts/       hiring accounts, members, invites
-    seekers/        profiles, resumes, saved jobs
-    jobs/           posting, stages, questions, search
-    applications/   applying, seeker tracking
-    pipeline/       candidates, moves, notes, import
-    ai/             screening, prompts, batch
-    interviews/     scheduling, scorecards
-    billing/        plans, credits, Paystack
-    notifications/  in-app and email
-    admin/          staff, moderation, merges
-    documents/      file upload and download
-prisma/             schema, migrations, seed
+  routes/           which URL goes to which controller, with its middleware
+  controllers/      read the request, call services, send the JSON response
+  services/         the business rules; no req or res
+  schemas/          Zod schemas for requests and responses
+  middleware/       auth, permissions, errors, rate limits, uploads
+  queue/            background job handlers
+  lib/              db client, http errors, logger, storage,
+                    email, crypto, passwords, pagination
+prisma/
+  schema.prisma     the models: every table and relation
+  migrations/
 test/               API tests, AI fixtures
 ```
 
-### Inside each module
+### How MVC maps to an API
 
-- `routes.ts`: HTTP endpoints only. Reads the request, calls the service, sends the response.
-- `service.ts`: the actual rules, such as who can move a candidate or when a job closes. No Express objects, so the worker can call it too.
-- `schemas.ts`: Zod schemas for requests and responses, also used for the OpenAPI docs.
-- `jobs.ts`: queue handlers, where the module has background work.
+- **Model:** the tables in `prisma/schema.prisma`. Prisma generates the code that reads and writes them, so there is no hand-written `models/` folder. Services do the queries.
+- **View:** the JSON an endpoint sends back. Its shape is defined in `schemas/`. The screens people see are the separate frontend.
+- **Controller:** one function per endpoint, in `controllers/`.
+
+A request flows: route → middleware (sign-in, permissions, limits) → controller → service → Prisma → database. The result travels back the same way, and the controller sends it.
+
+### One file per feature in each layer
+
+Each feature has a file in each layer it needs, named after the feature: `routes/jobs.routes.ts`, `controllers/jobs.controller.ts`, `services/jobs.service.ts` and `schemas/jobs.schema.ts`. The features: auth, accounts (hiring accounts, members, invites), seekers, jobs, applications, pipeline (candidates, moves, notes, import), ai, interviews, billing, notifications, admin and documents (file upload and download).
+
+### Rules for each layer
+
+- **Routes** only connect a URL and its middleware to a controller. No logic.
+- **Controllers** validate the request with a schema, call one or more services and send the response. They don't query the database. (Exception: the prototype controllers still do, until milestone 4 deletes them.)
+- **Services** hold the actual rules, such as who can move a candidate or when a job closes. They never see `req` or `res`, so queue handlers can call them too. A broken rule throws an `HttpError`.
+- **Schemas** are Zod schemas for request bodies and response shapes, also used to generate the OpenAPI docs.
+- **Queue handlers** call services, never controllers.
 
 ### From the current code
 
@@ -485,7 +492,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 | # | Milestone | Done when |
 | --- | --- | --- |
 | 1 | Development setup: Neon `dev` branch, dependency audit fixes, `docs/PROGRESS.md` | Local work uses the `dev` branch, the production branch is untouched, and `npm audit` reports no high-severity issues |
-| 2 | New folder structure: move the existing code into `src/modules/`, with no change in behaviour | The existing tests pass unchanged |
+| 2 | New folder structure: move the existing code into the MVC folders (routes, controllers, services, schemas), with no change in behaviour | The existing tests pass unchanged |
 | 3 | `/v1` routing, the new error format and structured logging | Tests cover the new error shape and status codes |
 | 4 | Fresh schema: remove the prototype API and tables, add UUIDv7 ids and cursor pagination helpers | Migrations run on a clean database and the health check passes |
 | 5 | API documentation and CI: OpenAPI from the Zod schemas, GitHub Actions for type checks, tests and audit | `/v1/docs` loads and CI passes on a pull request |
@@ -588,5 +595,7 @@ Confirmed on 22 December 2026.
 | Phone verification | On hold until an SMS provider is chosen; email verification and the review queue cover the risk until then | |
 | File retention | Files of candidates not hired are deleted 6 months after the job closes | |
 | Password rules | At least 10 characters, no forced character mix, breached passwords refused (replaces the prototype's 8 characters with a required mix) | |
+| Code structure | MVC: routes, controllers, services and schemas folders (decided 26 December 2026) | |
+| Tests | Run against an `ai_recruiter_test` database on Neon; no Docker (decided 26 December 2026) | |
 
-Next step: milestone 1, development setup, on its own branch.
+Progress, milestone by milestone, is tracked in [PROGRESS.md](PROGRESS.md).
