@@ -455,14 +455,14 @@ The worker is a second process from the same codebase. It connects with Neon's d
 
 ### Testing
 
-- API tests with Node's test runner, as now, against a test database (local Docker, or a short-lived Neon branch in CI).
+- API tests with Node's test runner, as now, against a test database: locally the `ai_recruiter_test` database on the Neon `dev` branch, in CI a short-lived Neon branch. No Docker: it used too much internet data (decided 26 December 2026).
 - Claude, email, Paystack and R2 are replaced in tests by fakes that return recorded responses, so tests are free and fast.
 - The AI evaluation set runs separately, only when prompts or models change, because it costs money.
 - GitHub Actions runs type checks, tests and the audit on every push.
 
 ### Environments
 
-- **Local:** the Neon `dev` branch (or Docker), an R2 dev bucket, email to a test inbox.
+- **Local:** the Neon `dev` branch, an R2 dev bucket, email to a test inbox.
 - **Production:** Render web service and worker, the Neon `production` branch, the R2 production bucket.
 - Migrations run with Neon's direct URL as a release step before the new version starts.
 - Neon's point-in-time restore covers database mistakes; deleted CV files are not recoverable by design.

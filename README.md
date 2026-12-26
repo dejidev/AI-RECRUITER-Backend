@@ -54,7 +54,7 @@ These were confirmed on 22 December 2026; see "Confirmed decisions" in the techn
 
 ## Getting started
 
-You need Node 22.12 or newer. To run the tests you also need Docker Desktop.
+You need Node 22.12 or newer and the Neon CLI (`npm i -g neon`), signed in to the Neon project. Everything runs on Neon: there's no local database to install.
 
 ### 1. Install
 
@@ -72,7 +72,7 @@ cp .env.example .env
 
 Then fill in `.env`:
 
-- **Database:** with access to the Neon project, run `neon env pull` (Neon CLI: `npm i -g neon`). It writes `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used by migrations). Without Neon access, start the local database with `npm run db:up` and keep the local `DATABASE_URL` from the example file.
+- **Database:** run `neon checkout dev`. It writes `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used by migrations) for the `dev` branch.
 - **`JWT_SECRET`:** at least 32 random characters. The example file shows a command that generates one.
 
 Never commit `.env`. It's already in `.gitignore`.
@@ -89,16 +89,25 @@ npm run dev              # http://localhost:8080, restarts on changes
 
 `GET /health` returns OK when the server and database are working.
 
+### 4. Run the tests
+
+The tests use their own database, `ai_recruiter_test`, on the Neon `dev` branch, and wipe it on every run. They refuse to run unless the database name ends in `_test`.
+
+```bash
+cp .env.test.example .env.test
+```
+
+Then fill in the two URLs in `.env.test` using the `neon cs` commands written in that file, and run `npm test`. Never commit `.env.test`: like `.env`, it holds a password and is in `.gitignore`. A full run takes about a minute and a half, because every query goes to Neon's servers in the US.
+
 ## Scripts
 
 | Command | Does |
 | --- | --- |
 | `npm run dev` | Start the API and restart on file changes |
-| `npm run build` | Generate the Prisma client and compile TypeScript to `dist/` |
+| `npm run build` | Empty `dist/`, generate the Prisma client and compile TypeScript into `dist/` |
 | `npm start` | Run the compiled build |
 | `npm run typecheck` | Type-check without building |
-| `npm test` | Run the API tests against a local test database (Docker must be running and `npm run db:up` done first) |
-| `npm run db:up`, `db:down` | Start or stop the local Postgres container on port 5433 |
+| `npm test` | Run the API tests against the test database in `.env.test` (see step 4) |
 | `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma`, then run `npx prisma generate` |
 | `npm run db:deploy` | Apply migrations to the database in `.env` |
 | `npm run db:studio` | Browse the database in Prisma Studio |

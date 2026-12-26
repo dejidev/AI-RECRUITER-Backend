@@ -16,8 +16,8 @@ The prototype routes are deleted in milestone 4, so this milestone only moves th
 | 2. Move the jobs and applications routes into `src/modules/` | Done | Now `modules/jobs/routes.ts` and `modules/applications/routes.ts`; `src/routes/` is gone. The applications file stays whole even though its recruiter-side routes belong in `pipeline/` in the new design, because milestone 4 deletes it. |
 | 3. Move resume text extraction into `src/modules/documents/` | Done | `lib/resume.ts` became `modules/documents/resume.ts`. `src/lib/` now holds only shared code (`db.ts`, `http.ts`). |
 | 4. Build housekeeping: clean `dist/` before each build, Neon packages to `devDependencies`, type-check `neon.ts` | Done | New `clean` script; `build` runs it first, so files from moved or deleted code (the old `dist/routes/`) no longer linger. `@neon/config` and `@neon/env` are only used by the Neon CLI, never by the app. `neon.ts` is now type-checked. |
-| 5. Run tests on Neon instead of Docker | In progress | Docker Desktop was using too much internet data. |
-| 6. Update the README: structure section, no Docker | To do | |
+| 5. Run tests on Neon instead of Docker | Done | Docker Desktop was using too much internet data. Tests now use a separate `ai_recruiter_test` database on the Neon `dev` branch, so the test file's "database name must end in `_test`" guard still applies and the tests are unchanged. `.env.test` now holds a password, so it is gitignored; `.env.test.example` explains how to fill it in. `docker-compose.yml` and the `db:up`/`db:down` scripts are gone. Verified with Docker fully stopped: all 6 tests pass (about 85 seconds, against about 15 locally), plain Prisma commands still target `neondb` on `dev`, and the built server answers `/health`. |
+| 6. Update the README's structure section | In progress | The Docker parts of the README changed with task 5. |
 
 ## Waiting to be merged
 

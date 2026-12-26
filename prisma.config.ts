@@ -11,7 +11,7 @@ export default defineConfig({
   migrations: { path: "prisma/migrations" },
   // The CLI (migrations, studio) needs a direct connection: Neon's pooled URL goes
   // through PgBouncer, which breaks Prisma Migrate. The app itself uses the pooled
-  // DATABASE_URL (src/lib/db.ts). Without an unpooled URL (local Docker, tests),
-  // DATABASE_URL is already direct. Empty is fine for `prisma generate`, which never connects.
+  // DATABASE_URL (src/lib/db.ts). Without an unpooled URL, DATABASE_URL is taken to be
+  // direct already. Empty is fine for `prisma generate`, which never connects.
   datasource: { url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || "" },
 });
