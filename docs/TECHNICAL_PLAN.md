@@ -72,16 +72,18 @@ Each feature has a file in each layer it needs, named after the feature: `routes
 ### Rules for each layer
 
 - **Routes** only connect a URL and its middleware to a controller. No logic.
-- **Controllers** validate the request with a schema, call one or more services and send the response. They don't query the database. (Exception: the prototype controllers still do, until milestone 4 deletes them.)
+- **Controllers** validate the request with a schema, call one or more services and send the response. They don't query the database.
 - **Services** hold the actual rules, such as who can move a candidate or when a job closes. They never see `req` or `res`, so queue handlers can call them too. A broken rule throws an `HttpError`.
 - **Schemas** are Zod schemas for request bodies and response shapes, also used to generate the OpenAPI docs.
 - **Queue handlers** call services, never controllers.
 
-### From the current code
+### What came from the prototype
 
-- **Keep:** the Express setup with helmet and CORS, env validation, the error handler and `HttpError`, the rate limit helper, scrypt password hashing, resume text extraction and the real file-type check, the Prisma and Neon setup, and the test approach.
-- **Keep as a fallback:** the pattern matching for name, email and phone, for accounts that don't use AI.
-- **Drop:** the `/interface` prefix, the old response wrapper, the `role-matching` placeholder, numeric ids paired with string identifiers, CV files in the database, and the fixed four statuses.
+The prototype API and its tables were removed in milestone 4.
+
+- **Kept:** the Express setup with helmet and CORS, env validation, the error handler and `HttpError`, the rate limit helper, scrypt password hashing (`lib/password.ts`), CV text extraction and the real file-type check (`services/resume.service.ts`), the upload limits (`middleware/upload.ts`), the Prisma and Neon setup, and the test approach.
+- **Kept as a fallback:** the pattern matching for name, email and phone, for accounts that don't use AI.
+- **Dropped:** the `/interface` prefix, the old response wrapper, the `role-matching` placeholder, numeric ids paired with string identifiers, CV files in the database, and the fixed four statuses.
 
 ## Authentication and permissions
 
@@ -118,7 +120,7 @@ Job seeker routes only need a signed-in user with a seeker profile, and only eve
 
 ## Data model
 
-About 40 tables in eight groups. Every id is a UUIDv7: one id per record, sortable by creation time, and safe to show in URLs.
+About 40 tables in eight groups, each added by the milestone that needs it. Every id is a UUIDv7: one id per record, sortable by creation time, and safe to show in URLs. The database creates it (Postgres 18's `uuidv7()`), so rows inserted outside Prisma get one too. Timestamps are stored as `timestamptz` in UTC. The template every table starts from is at the bottom of `prisma/schema.prisma`.
 
 | Group | Tables | Key points |
 | --- | --- | --- |
@@ -127,7 +129,7 @@ About 40 tables in eight groups. Every id is a UUIDv7: one id per record, sortab
 | Files | Document | One row per stored file: storage key, SHA-256 hash, size, type, original name, extracted text, processing status, and a `deleteAfter` date. Used by seeker resumes, imported CVs and logos. Details under CV storage. |
 | Hiring accounts | HiringAccount, Membership, Invitation, JoinRequest, AgencyClient, AccountMerge | Kind: company, agency or individual. Verification: unverified, domain or admin. `mergedIntoId` points a merged duplicate at the account that absorbed it. Membership holds the role and, for team members, the lead hiring manager who added them. |
 | Jobs | Job, ScreeningQuestion, JobStage, JobTeamMember, Category, Skill, Location | Must-have and nice-to-have requirements are separate arrays. Apply mode: on-platform, external or private. A generated search column with a GIN index gives full-text search. Each stage has a name, an order and a fixed type (screening, interview, offer, hired, rejected and so on). Locations are seeded with Nigerian states and cities, keyed by country code. |
-| Candidates | Candidate, Application, StageChange, Note, Rating, AiScreening | A Candidate belongs to one hiring account, as in the current code, so one account can never change what another sees. It links to a seeker's User when there is one, or comes from an import. Applications hold the current stage, screening answers, cover letter and consent time. StageChange is the full history. AiScreening stores every AI result with the model and prompt version used. |
+| Candidates | Candidate, Application, StageChange, Note, Rating, AiScreening | A Candidate belongs to one hiring account, as in the prototype, so one account can never change what another sees. It links to a seeker's User when there is one, or comes from an import. Applications hold the current stage, screening answers, cover letter and consent time. StageChange is the full history. AiScreening stores every AI result with the model and prompt version used. |
 | Interviews | Interview, InterviewSlot, InterviewParticipant, Scorecard | Mode: fixed time or pick a slot (availability links in V2). Times are stored in UTC with the time zone, West Africa Time by default. |
 | Billing and platform | Plan, Subscription, CreditLedger, TrialClaim, PaymentEvent, Notification, Report, ModerationAction | Credits are a ledger: every grant and use is a row, and the balance is their sum. TrialClaim stops repeat trials. PaymentEvent stores each Paystack event id once, so a repeated webhook is ignored. |
 
@@ -138,7 +140,8 @@ About 40 tables in eight groups. Every id is a UUIDv7: one id per record, sortab
 ### Conventions
 
 - Every path starts with `/v1`; a breaking change becomes `/v2`.
-- Successful responses return the resource itself. Lists return `{ data, nextCursor }` with cursor pagination, which stays fast on large tables.
+- Successful responses return the resource itself. Lists return `{ data, nextCursor }` with cursor pagination, which stays fast on large tables: `?limit=` (default 20, at most 100) and `?cursor=` (the previous page's `nextCursor`), newest first. The helpers are in `src/lib/pagination.ts`.
+- Ids in URLs and bodies must be UUIDv7s; anything else is refused with `VALIDATION_FAILED` before a query runs (`src/schemas/common.schema.ts`).
 - Errors return `{ error: { code, message, details, requestId } }`. The `code` is stable, such as `NOT_FOUND`, `VALIDATION_FAILED` or `JOB_CLOSED`, so the frontend never has to read messages. `details` lists the invalid fields when there are any. `requestId` matches the response's `X-Request-Id` header, so a user can quote it when reporting a problem. The codes are listed in `src/lib/http.ts` (built in milestone 3).
 - Uploads go straight to the API (5 MB limit), which validates them before storing.
 - Paystack webhooks verify the signature header before anything else.
@@ -449,9 +452,9 @@ The worker is a second process from the same codebase. It connects with Neon's d
 
 ## Security
 
-- Passwords hashed with scrypt (kept from the current code).
+- Passwords hashed with scrypt (kept from the prototype in `lib/password.ts`).
 - Sign-in, sign-up, password reset and applying are rate limited; sign-up and reset also need Turnstile.
-- Sign-in gives the same error and timing whether or not the email exists (already done in the current code).
+- Sign-in gives the same error and timing whether or not the email exists (the prototype did this; milestone 8 keeps it).
 - Authenticator secrets and other sensitive fields are encrypted with a key held in settings.
 - Every query in hiring routes filters by the account id from the checked membership, never from the request body.
 - Uploaded files are checked by their content, not their name, and never served inline.
@@ -598,5 +601,7 @@ Confirmed on 22 December 2026.
 | Password rules | At least 10 characters, no forced character mix, breached passwords refused (replaces the prototype's 8 characters with a required mix) | |
 | Code structure | MVC: routes, controllers, services and schemas folders (decided 26 December 2026) | |
 | Tests | Run against an `ai_recruiter_test` database on Neon; no Docker (decided 26 December 2026) | |
+| Ids | UUIDv7, created by the database with Postgres 18's `uuidv7()` (decided 27 December 2026) | Prisma's `@default(uuid(7))`, which creates them in the app, if ever on an older Postgres |
+| Removing the prototype tables | A migration drops them; the migration history is kept, so every database updates the normal way (27 December 2026) | |
 
 Progress, milestone by milestone, is tracked in [PROGRESS.md](PROGRESS.md).

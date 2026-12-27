@@ -11,7 +11,7 @@ The AI ranks candidates and explains why. It never rejects anyone; a person make
 
 ## Project status
 
-**The backend is being rebuilt.** The code in this repository is an early prototype that served the first version of the frontend, and that frontend is being replaced. The new backend follows the plan in `docs/`:
+**The backend is being rebuilt, milestone by milestone.** The early prototype that served the first version of the frontend was removed in milestone 4, and that frontend is being replaced too. The new backend follows the plan in `docs/`:
 
 | Document | What it covers |
 | --- | --- |
@@ -27,7 +27,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 3 (milestones 1 and 2 done) |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 4 (milestones 1 to 3 done) |
 | 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
@@ -39,7 +39,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | 10. Admin: staff tools, moderation, merges | 35–37 | Planned |
 | 11. Launch: hardening and production deploy | 38–40 | Planned |
 
-Already done: the database runs on Neon Postgres, with the app using the pooled connection and migrations using the direct one.
+Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids and cursor pagination helpers. There are no tables or feature endpoints yet: the first table (for stored files) arrives in milestone 6, and the first endpoints, sign-up and sign-in, in milestone 8.
 
 ## Tech stack
 
@@ -89,7 +89,7 @@ npm run db:deploy        # applies migrations
 npm run dev              # http://localhost:8080, restarts on changes
 ```
 
-`GET /health` returns OK when the server and database are working.
+`GET /health` returns `{"status":"ok"}` when the server and database are working.
 
 ### 4. Run the tests
 
@@ -123,20 +123,21 @@ src/
   app.ts, server.ts   Express setup and startup
   env.ts              environment validation
   routes/             which URL goes to which controller; index.ts holds the /v1 API
-  controllers/        handle each request and send the JSON response
+  controllers/        handle each request and send the JSON response (from milestone 8)
   services/           business rules (today: CV file-type check and text extraction)
-  schemas/            request validation (Zod)
-  middleware/         request logging, sign-in check, errors, rate limits, uploads
-  lib/                shared helpers: database client, logger, error codes, password hashing
+  schemas/            request validation (Zod); common.schema.ts checks ids
+  middleware/         request logging, errors, rate limits, uploads
+  lib/                shared helpers: database client, logger, error codes,
+                      pagination, password hashing
 prisma/
-  schema.prisma       the models: every table and relation
+  schema.prisma       the models: every table and relation, and the template for new ones
   migrations/
-test/                 API tests
+test/                 tests
 docs/                 product scope, technical plan, progress
 neon.ts               Neon project configuration
 ```
 
-Each feature has one file per layer, named after it. Jobs, for example, are `routes/jobs.routes.ts`, `controllers/jobs.controller.ts` and `schemas/jobs.schema.ts`.
+Each feature has one file per layer, named after it. Jobs, for example, will be `routes/jobs.routes.ts`, `controllers/jobs.controller.ts`, `services/jobs.service.ts` and `schemas/jobs.schema.ts`.
 
 A request travels: route → middleware → controller → service → database, and the controller sends back the result. In an API, the "view" of MVC is that JSON response; the screens are the separate frontend.
 
@@ -144,8 +145,10 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 
 ## API basics
 
-- **New endpoints live under `/v1`.** It is empty until the first features arrive in milestone 8, so every `/v1` path answers 404 for now. `GET /health` stays at the root for the host's checks.
+- **New endpoints live under `/v1`.** It is empty for now, so every `/v1` path answers 404; milestone 5 adds the API docs at `/v1/docs`, and milestone 8 the first features. `GET /health` stays at the root for the host's checks.
 - **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.
+- **Ids are UUIDv7s**, such as `0193f8c4-7a1e-7c3b-9d2e-4f5a6b7c8d9e`. They sort by creation time and are safe to show in URLs. Anything else in an id's place is refused with `VALIDATION_FAILED`.
+- **Lists come one page at a time**, newest first, as `{ "data": [...], "nextCursor": "..." }`. Ask for the next page with `?cursor=<nextCursor>`, and set the page size with `?limit=` (default 20, at most 100). `nextCursor` is `null` on the last page.
 - **Every error has the same shape**, whatever went wrong:
 
 ```json
@@ -161,24 +164,7 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 
 The frontend should act on `code`, which never changes, and can show `message` to people. `details` appears only when there is something to list. The codes are in [src/lib/http.ts](src/lib/http.ts), and the conventions are under "API design" in the technical plan.
 
-## Current prototype API
-
-These endpoints exist today. They are removed in milestone 4 and replaced, milestone by milestone, by the `/v1` API in the technical plan, so don't build new features on them. Their errors already use the format above; their successful responses still use the old `{ status_code, status, ... }` wrapper.
-
-All paths start with `/interface`, and signed-in requests send the sign-in token in the `Authorization` header.
-
-| Method and path | Sign-in | Purpose |
-| --- | --- | --- |
-| `POST /auth/email/sign-up`, `/sign-in` | No | Returns a token valid for 7 days |
-| `GET`, `POST /job` | Yes | List and create jobs |
-| `GET`, `PUT`, `DELETE /job/:identifier` | Yes | Read, update and soft-delete a job |
-| `POST /apply/:identifier/upload-resume` | No | Candidate applies (`resume` field; PDF, DOC or DOCX, 5 MB max) |
-| `GET /apply` | Yes | List applications |
-| `PUT /apply/:id` | Yes | Change `status`, and optionally `notes` |
-| `GET /apply/:id/resume` | Yes | Download the original resume |
-| `GET /role-matching/list` | Yes | Placeholder that always returns an empty list |
-
-Known limits of the prototype, all addressed by the plan: resumes are stored inside the database, contact details are found by pattern matching instead of AI, and there's no password reset, email verification or role-based access.
+The prototype's API (everything under `/interface`) and its tables were removed in milestone 4. Its code is still in the git history, before commit `43542bb`.
 
 ## Contributing
 
