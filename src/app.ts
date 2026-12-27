@@ -6,6 +6,7 @@ import { db } from "./lib/db.js";
 import { ok } from "./lib/http.js";
 import { requireAuth } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
+import { requestLogger } from "./middleware/request-logger.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { applicationsRouter } from "./routes/applications.routes.js";
 import { v1Router } from "./routes/index.js";
@@ -13,6 +14,8 @@ import { jobsRouter } from "./routes/jobs.routes.js";
 
 export const app = express();
 app.set("trust proxy", env.TRUST_PROXY);
+// First, so every request gets an id and a log line, even ones refused later.
+app.use(requestLogger);
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGINS }));
 app.use(express.json({ limit: "200kb" }));

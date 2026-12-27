@@ -18,8 +18,8 @@ Decisions for this milestone:
 | --- | --- | --- |
 | 1. `/v1` router | Done | `routes/index.ts` holds `v1Router`, mounted at `/v1` in `app.ts`. Empty for now, so every `/v1` path answers 404. The prototype router is renamed `prototype`, with a note not to add to it. |
 | 2. Logger: `pino`, `LOG_LEVEL` and `LOG_FORMAT` settings, no more `console` calls in the server | Done | `lib/logger.ts`. JSON lines by default (for hosting), readable coloured lines with `LOG_FORMAT=pretty` (local). Passwords, tokens and auth headers are redacted. `.env.test` sets `LOG_LEVEL=silent`. The one `console` call left is in `env.ts`, which reports bad settings before the logger can exist. Installed `pino`, `pino-http` (used in task 3) and `pino-pretty` (dev only): about 2 MB, 0 vulnerabilities. |
-| 3. Request logging and request IDs | In progress | |
-| 4. New error format: error codes, one error handler, rate limits through it | To do | |
+| 3. Request logging and request IDs | Done | `middleware/request-logger.ts` (`pino-http`), first in `app.ts`. One line per request: method, path, status, time; 4xx at `warn`, 5xx at `error` with the stack. Every response gets an `X-Request-Id`; a client's own id is reused only if it is short and plain. Bodies, headers and query strings are never logged, and `/health` isn't logged at all. Checked by hand: ids, levels, the crash stack, and no secrets in the output. |
+| 4. New error format: error codes, one error handler, rate limits through it | In progress | |
 | 5. Tests for the error shape and status codes | To do | |
 | 6. Docs: plan conventions, README, env examples | To do | |
 

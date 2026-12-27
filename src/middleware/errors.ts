@@ -2,7 +2,6 @@ import type { ErrorRequestHandler, RequestHandler } from "express";
 import multer from "multer";
 import { ZodError } from "zod";
 import { HttpError } from "../lib/http.js";
-import { logger } from "../lib/logger.js";
 
 export const notFound: RequestHandler = () => {
   throw new HttpError(404, "Not Found");
@@ -29,7 +28,8 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     status = err.status;
     message = "Invalid request body";
   } else {
-    logger.error({ err }, "Unhandled error");
+    // The request logger writes this on the request's line, with its id and the stack.
+    res.err = err;
   }
   res.status(status).json({ status_code: status, status: "error", message });
 };
