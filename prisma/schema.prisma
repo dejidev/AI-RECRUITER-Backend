@@ -10,3 +10,16 @@ datasource db {
 // The models (tables) of the app. Each feature adds its own as it is built:
 // Document in milestone 6, User and Session in milestone 8, and so on.
 // The prototype's tables were dropped in milestone 4.
+//
+// Every table starts like this:
+//
+//   model Example {
+//     id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+//     createdAt DateTime @default(now()) @db.Timestamptz(3)
+//     updatedAt DateTime @updatedAt @db.Timestamptz(3)
+//   }
+//
+// - id: a UUIDv7, created by the database (Postgres 18's uuidv7()), so rows inserted
+//   by scripts or the queue get one too. UUIDv7s sort by creation time and are safe
+//   to show in URLs. Ids in requests are checked with `id` from src/schemas/common.schema.ts.
+// - Timestamps keep their time zone (timestamptz) and are stored in UTC.
