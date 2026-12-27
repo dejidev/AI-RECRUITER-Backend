@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { env } from "../env.js";
 import { logger } from "./logger.js";
@@ -27,10 +28,17 @@ export interface S3Settings {
 
 /**
  * Any S3-compatible storage: Cloudflare R2, Neon Object Storage or AWS S3. Uses path-style
- * addresses (`<endpoint>/<bucket>/<key>`), which all three accept. `send` is only swapped
- * in tests.
+ * addresses (`<endpoint>/<bucket>/<key>`), which all three accept.
+ *
+ * A request that gets no reply, or a busy or failing storage (HTTP 5xx or 429), is tried
+ * again after each of `retryDelaysMs`. That's safe: uploading the same bytes to the same key,
+ * or deleting twice, gives the same result. Other refusals are final. `send` and the delays
+ * are only changed in tests.
  */
-export function s3Storage(settings: S3Settings, send: typeof fetch = fetch): FileStorage {
+export function s3Storage(
+  settings: S3Settings,
+  { send = fetch, retryDelaysMs = [300, 1500] }: { send?: typeof fetch; retryDelaysMs?: number[] } = {},
+): FileStorage {
   const client = new AwsClient({
     accessKeyId: settings.accessKeyId,
     secretAccessKey: settings.secretAccessKey,
@@ -41,9 +49,26 @@ export function s3Storage(settings: S3Settings, send: typeof fetch = fetch): Fil
     `${settings.endpoint}/${encodeURIComponent(settings.bucket)}/${key.split("/").map(encodeURIComponent).join("/")}`;
 
   async function call(action: string, key: string, init: RequestInit) {
-    const res = await send(await client.sign(urlFor(key), init));
-    if (!res.ok) {
+    for (let attempt = 0; ; attempt++) {
+      const retryAfter = retryDelaysMs[attempt];
+      let res: Response;
+      try {
+        // Signed again each time: the signature includes the time.
+        res = await send(await client.sign(urlFor(key), init));
+      } catch (err) {
+        if (retryAfter === undefined) {
+          const reason = err instanceof Error ? err.message : String(err);
+          throw new Error(`Storage ${action} failed for ${key}: ${reason}`, { cause: err });
+        }
+        await sleep(retryAfter);
+        continue;
+      }
+      if (res.ok) return;
       const reply = (await res.text()).slice(0, 300);
+      if ((res.status >= 500 || res.status === 429) && retryAfter !== undefined) {
+        await sleep(retryAfter);
+        continue;
+      }
       throw new Error(`Storage ${action} failed for ${key}: HTTP ${res.status} ${reply}`);
     }
   }

@@ -48,7 +48,7 @@ test("the signing library reproduces AWS's published example of a signed link", 
 test("S3 upload: a signed PUT at <endpoint>/<bucket>/<key> with the type and the body's hash", async () => {
   const { sent, send } = fakeSend();
   const body = Buffer.from("%PDF-1.4 resume bytes");
-  await s3Storage(settings, send).put("docs/2026/12/abc.pdf", body, {
+  await s3Storage(settings, { send }).put("docs/2026/12/abc.pdf", body, {
     contentType: "application/pdf",
     sha256: sha256(body),
   });
@@ -69,24 +69,61 @@ test("S3 upload: a signed PUT at <endpoint>/<bucket>/<key> with the type and the
 
 test("S3 delete: a signed DELETE; a refusal becomes an error without the secret", async () => {
   const ok = fakeSend(204);
-  await s3Storage(settings, ok.send).delete("docs/2026/12/abc.pdf");
+  await s3Storage(settings, { send: ok.send }).delete("docs/2026/12/abc.pdf");
   assert.equal(ok.sent[0]?.method, "DELETE");
   assert.equal(ok.sent[0]?.url, "https://storage.example.com/ai-recruiter-dev/docs/2026/12/abc.pdf");
 
   const refused = fakeSend(403, "<Error><Code>SignatureDoesNotMatch</Code></Error>");
   const body = Buffer.from("x");
   await assert.rejects(
-    s3Storage(settings, refused.send).put("docs/x.pdf", body, { contentType: "application/pdf", sha256: sha256(body) }),
+    s3Storage(settings, { send: refused.send }).put("docs/x.pdf", body, { contentType: "application/pdf", sha256: sha256(body) }),
     (err: Error) =>
       /^Storage upload failed for docs\/x\.pdf: HTTP 403 .*SignatureDoesNotMatch/.test(err.message) &&
       !err.message.includes(SECRET),
   );
 });
 
+test("S3 requests are tried again when there's no reply or storage is busy, but not when refused", async () => {
+  /** A fake fetch that answers with the given statuses in turn; "no reply" throws like a dropped connection. */
+  function scripted(script: (number | "no reply")[]) {
+    const sent: Request[] = [];
+    const send = (async (request: Request) => {
+      sent.push(request);
+      const next = script[sent.length - 1] ?? 200;
+      if (next === "no reply") throw new TypeError("fetch failed");
+      return new Response("", { status: next });
+    }) as unknown as typeof fetch;
+    return { send, sent };
+  }
+  const body = Buffer.from("resume bytes");
+  const put = (send: typeof fetch) =>
+    s3Storage(settings, { send, retryDelaysMs: [0, 0] }).put("docs/x.pdf", body, {
+      contentType: "application/pdf",
+      sha256: sha256(body),
+    });
+
+  const flaky = scripted(["no reply", 503, 200]);
+  await put(flaky.send);
+  assert.equal(flaky.sent.length, 3);
+  assert.deepEqual(Buffer.from(await flaky.sent[2]!.arrayBuffer()), body, "the last try still sends the whole file");
+
+  const down = scripted(["no reply", "no reply", "no reply", 200]);
+  await assert.rejects(put(down.send), /^Error: Storage upload failed for docs\/x\.pdf: fetch failed$/);
+  assert.equal(down.sent.length, 3, "gives up after three tries");
+
+  const busy = scripted([429, 500, 502, 200]);
+  await assert.rejects(put(busy.send), /HTTP 502/);
+  assert.equal(busy.sent.length, 3);
+
+  const refused = scripted([403, 200]);
+  await assert.rejects(put(refused.send), /HTTP 403/);
+  assert.equal(refused.sent.length, 1, "a refusal is final");
+});
+
 test("S3 download links: signed in the URL, valid for the given time, and always a download", async () => {
   const { sent, send } = fakeSend();
   const link = new URL(
-    await s3Storage(settings, send).downloadUrl("docs/2026/12/abc.pdf", {
+    await s3Storage(settings, { send }).downloadUrl("docs/2026/12/abc.pdf", {
       filename: "Ada Obi CV.pdf",
       expiresInSeconds: 300,
     }),
