@@ -2,42 +2,49 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 6, file storage
+## Current: milestone 7, job queue and worker
 
-Branch: `milestone-6-file-storage`, from `master`.
+Branch: `milestone-7-job-queue`, from `master`.
 
-**Done when:** upload, hash reuse and download are tested.
+**Done when:** a test job runs in the worker, and the app runs with or without Sentry.
 
 Decisions for this milestone:
 
-- **`aws4fetch` instead of the AWS SDK.** We need three S3 operations: upload, delete and a signed download link. `aws4fetch` signs them in 0.01 MB with no dependencies; the AWS SDK pulls in more than 18 packages. Both R2 and Neon Object Storage accept these requests.
-- **Settings that work with any S3-compatible storage:** the standard `AWS_*` names plus `STORAGE_BUCKET`, with path-style addresses (`<endpoint>/<bucket>/<key>`). Cloudflare R2, as first planned, or Neon Object Storage are a settings change apart.
-- **Neon Object Storage, not R2** (chosen 27 December 2026). It's part of the Neon project we already have: no new account or payment card, and buckets branch with the database, so each branch sees its own files. Its free allowance couldn't be confirmed (neon.com was down that day); the project is on Neon's Free plan, which can't be charged.
-- **No upload endpoint yet.** Uploads need sign-in (milestone 8); the first upload routes are hiring-account logos (milestone 14), seeker resumes (21) and CV import (25). This milestone builds the storage module and the documents service, and the tests call the service directly.
-- **A document has one owner: a seeker or a hiring account**, stored as `ownerType` and `ownerId`. Files are stored once per owner (same SHA-256, same owner: reused) and never shared across owners, so one account can't learn that another holds a file. There's no foreign key until the owner tables exist (milestones 8 and 14); deleting a file needs the service anyway, because the database can't delete objects in storage.
-- **Tests use an in-memory storage**, so they need no storage account and cost nothing. `STORAGE_DRIVER` must be set (`memory` or `s3`), so production can't quietly fall back to memory.
+- **pg-boss**, as planned: the queue lives in the Postgres we already have, in its own `pgboss` schema, which pg-boss creates and upgrades itself, so it stays out of Prisma's migrations. About 8 MB to install.
+- **The worker is a second process from the same code** (`src/worker.ts`). It connects with the direct database URL, because the queue needs features Neon's connection pooler doesn't support. The API only sends jobs.
+- **Sentry through the official `@sentry/node`** (chosen 28 December 2026; about 60 MB unpacked). Off unless `SENTRY_DSN` is set, so no Sentry account is needed yet. Errors only, with no performance tracing unless turned on (Sentry's free plan has small quotas). No request headers, bodies, cookies or IP addresses are sent, matching the rules for logs.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. One file-type check by content, shared by the CV parser and uploads; DOCX must really be a Word file, not any ZIP | Done | `lib/file-types.ts`: `detectFileType()` and `FILE_TYPES`; the CV parser uses it. Stricter than before: a DOCX must be a ZIP holding Word's parts (any ZIP passed before, including Excel and PowerPoint files), and a DOC must hold Word's `WordDocument` stream (old Excel and PowerPoint files passed before). New `test/make-docx.ts` builds a genuine Word file; the real Word parser reads it, so DOCX resumes are now tested too. New `test/file-types.test.ts`. Going back to "any ZIP is a DOCX" failed a test. 36 tests pass. |
-| 2. Storage module: S3 upload, delete and 5-minute signed download links that force a download, plus the in-memory storage for tests | Done | `lib/storage.ts`: one `FileStorage` interface with two drivers, picked by `STORAGE_DRIVER`. **s3** signs requests with `aws4fetch`: uploads carry the file's SHA-256 inside the signature, so storage refuses bytes changed on the way. Download links are signed in the URL, expire after the time given, and always download (the browser never opens the file in the page) under a cleaned-up original name. **memory** keeps files in a map, checks the same hash, and warns at start-up that files are lost on restart. With `STORAGE_DRIVER=s3`, start-up names every missing setting. New `test/storage.test.ts` (no network): the signing library matches AWS's published example of a signed link, plus the request shape, errors that never include the secret key, and download names with quotes, line breaks and non-English letters. Removing the expiry, or the hash, each failed a test. `STORAGE_DRIVER=memory` added to `.env.example`, `.env.test.example` and CI. 43 tests pass. |
-| 3. Document table: the first real table, its migration, and the pagination helpers checked against it | Done | `Document` in `prisma/schema.prisma`, migration `add_documents`: owner (`seeker` or `account`) and owner id, storage key (unique), SHA-256, size, type, original name, extracted text, status (`pending`, `processed`, `failed`), `deleteAfter`, timestamps. One file per owner per hash (a unique index); an index on `deleteAfter` for the daily clean-up. Two checks the schema can't express are added in the migration's SQL: the hash must be 64 lowercase hex characters, and the size above zero; Prisma reports no difference between the database and the schema with them. Applied to dev and the test database. New `test/documents-table.test.ts`: ids, defaults, paging an owner's files through `pageArgs` and `toPage` with the real `findMany` (so their types are checked against a real table), the one-per-owner rule, and both checks. Dropping a check in the test database failed a test (put back). Prisma 7's `migrate dev` no longer regenerates the client: run `npx prisma generate` after it, as the README says. 47 tests pass. |
-| 4. Documents service: store (type check, hash, reuse within the owner, upload, record), download link, delete | Done | The "done when" test passes. `services/documents.service.ts` (`documents`): **store** refuses empty files (400), files over 5 MB (413) and anything but PDF, DOC or DOCX by content (415) before anything is stored; the same file from the same owner comes back as the existing record (`reused: true`) without uploading it again. New files go to `docs/YYYY/MM/<random uuid>.<ext>`, uploaded before the record is written; if two copies arrive at once, the second upload is deleted and the first record returned. **findOwned** gives 404 for another owner's file. **downloadLink** lasts 5 minutes, returns `expiresAt`, and saves under the uploaded name ending in the real type's extension (a PDF named `cv.html` downloads as `cv.html.pdf`). **remove** deletes the file, then the record, so a failed delete leaves the record to try again. Permission checks stay with the callers (resumes, applications, logos). New `test/documents.service.test.ts` (8 tests, real database, memory storage). Five deliberate breaks each failed a test: not deleting the extra upload, no early reuse check, ignoring the owner type, deleting the record first, no real extension. 55 tests pass. |
-| 5. Storage account: a dev bucket and keys, and a check against the real bucket | Done | Private bucket `documents` on the `dev` branch only (`neon bucket create documents --branch dev`); production has none yet. Keys from `neon env pull --branch dev -s object-storage --file <file outside the repo>`, which writes only the storage settings; they work only for `dev` and branches made from it. Your local `.env` now uses them (`STORAGE_DRIVER=s3`); tests and CI keep `memory`. New `npm run check:storage` (`scripts/check-storage.ts`) runs against the real bucket and passes: upload; an upload with the wrong hash refused; no reading without a signed link; a signed link downloads the bytes with a safe name (quotes, a line break, non-English letters); a link with a changed expiry refused; delete, twice. Our connection to Neon dropped now and then today, so S3 requests are now tried up to 3 times when there's no reply or storage is busy (5xx, 429), never when refused; a new test covers it, and retrying a refusal or not retrying a dropped connection each failed it. 56 tests pass. |
-| 6. Docs: plan, README | Done | Plan: Neon Object Storage instead of R2 everywhere (stack, decisions with R2 as the fallback, environments, CV storage), `aws4fetch`, and a weekly task in milestone 38 for stored files with no record (the old R2 expiry rule for unfinished uploads doesn't apply: uploads are single requests). README: status (milestones 1 to 6 done), what's built, file storage in the stack, how to set up storage keys, `npm run check:storage`, and the `scripts/` folder. |
+| 1. Database time limits for the API: stop waiting for a connection after a set time, and stop queries that run too long | To do | Moved here from the notes for later. |
+| 2. Sentry: report unexpected API errors and crashes; off without `SENTRY_DSN` | To do | "Runs with or without Sentry", tested against a fake Sentry server. |
+| 3. Queue module: pg-boss on the direct URL, one list of job names and their data, sending jobs from services | To do | |
+| 4. Worker process: runs the job handlers, retries, reports final failures to Sentry, stops cleanly | To do | The "done when" test: a test job runs in the worker. |
+| 5. Docs: plan, README, settings examples | To do | |
 
 ## Notes for later
 
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
-
 - **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
 - **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
 
 - **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **App database time limits:** the app's `pg` driver waits forever for a connection by default. Add a connection and query time limit with Sentry in milestone 7, so a stuck database gives a clear error instead of hanging requests. (Kept out of milestone 3 to keep it small.)
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 6, file storage
+
+Merged into `master` on 27 December 2026, without a pull request (your choice); CI then passed on `master` with all 56 tests on a fresh Neon database. The "done when" test held: upload, hash reuse and download are tested (`test/documents.service.test.ts`).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. One file-type check by content | Done | `lib/file-types.ts`, shared by the CV parser and uploads. A DOCX must really be a Word file, and a DOC must hold Word's `WordDocument` stream. |
+| 2. Storage module | Done | `lib/storage.ts`, signed with `aws4fetch`: uploads carry their SHA-256 in the signature, download links last 5 minutes and always download, failed connections and busy replies are retried. In-memory storage for tests. |
+| 3. Document table | Done | Migration `add_documents`, with database checks on the hash and size. The pagination helpers are checked against it. |
+| 4. Documents service | Done | `services/documents.service.ts`: size and type checks, one copy per owner per file (two uploads at once included), download links, delete. |
+| 5. Storage account | Done | Neon Object Storage: a private `documents` bucket on `dev`. `npm run check:storage` passes against it. |
+| 6. Docs | Done | Plan and README name Neon Object Storage, with Cloudflare R2 as the fallback. |
 
 ### Milestone 5, API documentation and CI
 
