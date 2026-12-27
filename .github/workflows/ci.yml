@@ -107,6 +107,7 @@ jobs:
           FRONTEND_URL: http://localhost:3000
           RATE_LIMIT: "off"
           LOG_LEVEL: silent
+          STORAGE_DRIVER: memory
 
       - name: Delete the Neon branch
         if: always()

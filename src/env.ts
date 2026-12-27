@@ -13,9 +13,44 @@ const schema = z.object({
   RATE_LIMIT: z.enum(["on", "off"]).default("on"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   LOG_FORMAT: z.enum(["json", "pretty"]).default("json"),
+
+  // Where uploaded files go: "s3" for any S3-compatible storage (Cloudflare R2, Neon
+  // Object Storage, AWS S3), "memory" for tests. Required, so production can't quietly
+  // keep files in memory. The S3 settings use the standard AWS names.
+  STORAGE_DRIVER: z.enum(["s3", "memory"]),
+  STORAGE_BUCKET: z.string().min(1).optional(),
+  AWS_ENDPOINT_URL_S3: z
+    .url()
+    .transform((s) => s.replace(/\/+$/, ""))
+    .optional(),
+  AWS_REGION: z.string().min(1).optional(),
+  AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
 });
 
-const parsed = schema.safeParse(process.env);
+/** Adds `storage`, the checked storage settings, so code never reads half a configuration. */
+const withStorage = schema.transform((e, ctx) => {
+  if (e.STORAGE_DRIVER === "memory") return { ...e, storage: { driver: "memory" as const } };
+
+  const settings = {
+    STORAGE_BUCKET: e.STORAGE_BUCKET,
+    AWS_ENDPOINT_URL_S3: e.AWS_ENDPOINT_URL_S3,
+    AWS_REGION: e.AWS_REGION,
+    AWS_ACCESS_KEY_ID: e.AWS_ACCESS_KEY_ID,
+    AWS_SECRET_ACCESS_KEY: e.AWS_SECRET_ACCESS_KEY,
+  };
+  const { STORAGE_BUCKET: bucket, AWS_ENDPOINT_URL_S3: endpoint, AWS_REGION: region } = settings;
+  const { AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey } = settings;
+  if (!bucket || !endpoint || !region || !accessKeyId || !secretAccessKey) {
+    for (const [name, value] of Object.entries(settings)) {
+      if (!value) ctx.addIssue({ code: "custom", path: [name], message: "required when STORAGE_DRIVER=s3" });
+    }
+    return z.NEVER;
+  }
+  return { ...e, storage: { driver: "s3" as const, bucket, endpoint, region, accessKeyId, secretAccessKey } };
+});
+
+const parsed = withStorage.safeParse(process.env);
 if (!parsed.success) {
   console.error(`Invalid environment variables (see .env.example):\n${z.prettifyError(parsed.error)}`);
   process.exit(1);
