@@ -1,25 +1,16 @@
 import { extractText, getDocumentProxy } from "unpdf";
 import WordExtractor from "word-extractor";
+import { detectFileType, FILE_TYPES } from "../lib/file-types.js";
 import { HttpError } from "../lib/http.js";
-
-const TYPES = {
-  pdf: { magic: "25504446", mime: "application/pdf" },
-  docx: {
-    magic: "504b0304",
-    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  },
-  doc: { magic: "d0cf11e0", mime: "application/msword" },
-};
 
 /** Checks the file's real type from its contents, then pulls out text and contact details. */
 export async function parseResume(file: Buffer) {
-  const magic = file.subarray(0, 4).toString("hex");
-  const type = Object.values(TYPES).find((t) => t.magic === magic);
+  const type = detectFileType(file);
   if (!type) throw new HttpError(400, "Resume must be a PDF, DOC or DOCX file");
 
   let text: string;
   try {
-    if (type === TYPES.pdf) {
+    if (type === "pdf") {
       // unpdf takes ownership of the bytes, so give it a copy.
       const pdf = await getDocumentProxy(new Uint8Array(file));
       text = (await extractText(pdf, { mergePages: false })).text.join("\n");
@@ -32,7 +23,7 @@ export async function parseResume(file: Buffer) {
 
   // Postgres text columns reject NUL characters.
   text = text.replaceAll("\0", "").trim();
-  return { mimeType: type.mime, text, ...findContactDetails(text) };
+  return { mimeType: FILE_TYPES[type].mimeType, text, ...findContactDetails(text) };
 }
 
 /** Simple pattern matching. AI extraction is meant to replace this. */

@@ -2,31 +2,28 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 5, API documentation and CI
+## Current: milestone 6, file storage
 
-Branch: `milestone-5-docs-ci`, from `master`.
+Branch: `milestone-6-file-storage`, from `master`.
 
-**Done when:** `/v1/docs` loads and CI passes on a pull request.
+**Done when:** upload, hash reuse and download are tested.
 
 Decisions for this milestone:
 
-- **The OpenAPI document is built from the same Zod schemas that check requests**, with `zod-openapi` (0.04 MB). Each feature's routes file will describe its paths next to its router, so a route and its docs change together.
-- **The docs page is Swagger UI, served by our own server** (`swagger-ui-express`; about 3.5 MB to install, once). Loading it from a public CDN instead would download about 1.5 MB on most visits and need a looser Content Security Policy. Its install-time analytics (Scarf) are turned off.
-- **CI runs tests on a short-lived Neon branch**, as the plan says: made from `dev`, with a new empty database, deleted at the end of the run and set to expire after 2 hours in case deletion fails. It uses an API key that can only reach this project. CI runs on GitHub's computers, so it uses none of your internet data.
+- **`aws4fetch` instead of the AWS SDK.** We need three S3 operations: upload, delete and a signed download link. `aws4fetch` signs them in 0.01 MB with no dependencies; the AWS SDK pulls in more than 18 packages. Both R2 and Neon Object Storage accept these requests.
+- **Settings that work with any S3-compatible storage:** the standard `AWS_*` names plus `STORAGE_BUCKET`, with path-style addresses (`<endpoint>/<bucket>/<key>`). Cloudflare R2, as planned, or Neon Object Storage, which lives in your Neon project and branches with the database, are a settings change apart. Which account to use is decided in task 5.
+- **No upload endpoint yet.** Uploads need sign-in (milestone 8); the first upload routes are hiring-account logos (milestone 14), seeker resumes (21) and CV import (25). This milestone builds the storage module and the documents service, and the tests call the service directly.
+- **A document has one owner: a seeker or a hiring account**, stored as `ownerType` and `ownerId`. Files are stored once per owner (same SHA-256, same owner: reused) and never shared across owners, so one account can't learn that another holds a file. There's no foreign key until the owner tables exist (milestones 8 and 14); deleting a file needs the service anyway, because the database can't delete objects in storage.
+- **Tests use an in-memory storage**, so they need no storage account and cost nothing. `STORAGE_DRIVER` must be set (`memory` or `s3`), so production can't quietly fall back to memory.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. OpenAPI document from the Zod schemas: the shared error format and `/health` | Done | `routes/docs.routes.ts` builds the document (OpenAPI 3.1) once at startup; each feature will add the paths its routes file exports. `lib/openapi.ts` has the shared pieces: the `X-Request-Id` header, `jsonResponse()`, and the common error responses. The `Error` schema lives in `schemas/common.schema.ts`; it lists the codes from `lib/http.ts`, now an array the docs can read. `HttpError` details must now be a list of `{ field, message }`, as the format always promised. The id and `?limit=`/`?cursor=` schemas describe themselves. Every error test now also checks the response against the `Error` schema, which is strict, so an undocumented field fails; the health test checks its body and header against the docs. Breaking the format on purpose twice failed 7 tests each time. New `test/openapi.test.ts`. 24 tests pass; `npm audit` finds nothing. |
-| 2. Serve `/v1/openapi.json` and the docs page at `/v1/docs` | Done | `docsRouter` in `routes/docs.routes.ts`, mounted in `routes/index.ts`. The page is Swagger UI from `node_modules`: 3 KB of HTML plus about 2.2 MB of its own scripts and styles, loaded from our server, not a CDN. Helmet's strict policy stays: no inline scripts, nothing from other sites (the one `new Function` in Swagger UI is a fallback modern browsers never reach). `/v1/docs` redirects to `/v1/docs/` with a fixed target. Only the 7 files the page uses are served; Swagger UI's demo page, OAuth helper and `package.json` answer 404. The page always reads our document (a `?url=` can't swap it) and never sends it to swagger.io's validator. Checked from the built `dist/` too. Breaking it on purpose twice failed a test each time. 27 tests pass; `npm audit` finds nothing. |
-| 3. Bring back the "test database names end in `_test`" check (lost with the prototype tests), and let `npm test` run without a `.env.test` file, for CI | Done | The check was in `test/api.test.ts`, deleted in milestone 4; the tests since then only read, so nothing was at risk. Now `test/check-test-database.ts` runs first in `npm test`, before migrations too (the old check ran after them). It checks `DATABASE_URL` and `DATABASE_URL_UNPOOLED`, and prints only database names, never URLs. `npm test` reads `.env.test` only if it exists (`--env-file-if-exists`), and settings already in the environment win over the file, so CI can pass its own. New `test/check-test-database.test.ts` (fake URLs, no database). 31 tests pass. |
-| 4. GitHub Actions: type check, build, `npm audit`, and the tests on a short-lived Neon branch | Done | `.github/workflows/ci.yml`, on every pull request and every push to `master`. One job: `npm ci`, type check, build, `npm audit --audit-level=high`, then a Neon branch `ci-<run id>` from `dev` with a new empty `ai_recruiter_ci_test` database, `npm test` on it (migrations from scratch, then every test), and the branch deleted even if a step fails; it also expires after 2 hours. The Neon API key reaches only the two Neon steps, not `npm ci`, and the database URLs are masked in the logs. Rehearsed locally with the same commands and my Neon login: both migrations applied to the empty database, 31 tests passed in 56 seconds, and the branch was deleted (only `dev` and `production` remain). |
-| 5. CI access: a Neon API key for this project only, saved in GitHub as a secret | Done | Key `github-actions-ci` (Neon id 3686790), made with `neon api-keys create --project-id`: it can't reach other projects or make keys, but can change anything inside this project. Checked that it works the way CI uses it (no `.neon` file, empty CLI config). Saved in GitHub as the `NEON_API_KEY` secret, with `NEON_PROJECT_ID` as a variable. The first attempt landed outside the Actions repository settings, so CI saw neither; the Neon step now says which setting is missing. The local copy of the key was deleted once CI used it. |
-| 6. Open a pull request and see CI pass | Done | Pull request #1. Run 1 failed at the type check: the Prisma client is generated code, kept out of git, and only `npm run build` generated it, so `npm run typecheck` failed on any fresh install (locally the client was left over); `typecheck` now generates it first. Runs 2 to 4 failed at the Neon step because CI couldn't see the key or the project id; job logs are only visible to signed-in admins, so the step now writes a readable note naming what's missing, and any Neon CLI error. Run 5 passed. Node's test runner also passes when no test file matches, so the test step now fails on 0 tests and notes the count: run 6 passed with "31 of 31 tests passed", about 30 seconds of steps (the tests take 5, close to Neon's servers). Neon kept only `dev` and `production`. CI's clean `npm ci` worked despite npm's install-scripts warnings. |
-| 7. Docs: plan, README | Done | Done before tasks 5 and 6, so the pull request holds the whole milestone. README: CI badge, docs link, the test-database check, CI, structure and contributing rules. Plan: routes files describe their own docs, how the docs are served and checked, the CI steps, and decision rows for the docs page and the CI database. |
-
-All tasks are done. The "done when" test holds: `/v1/docs/` loads with every file it uses (checked over HTTP from the source and from the built `dist/`), and CI passed on pull request #1, with all 31 tests on a fresh Neon database.
-
-**Next:** merge pull request #1 into `master`. Then milestone 6: file storage, with the R2 module, the Document table, signed download links, and a fake storage for tests.
+| 1. One file-type check by content, shared by the CV parser and uploads; DOCX must really be a Word file, not any ZIP | Done | `lib/file-types.ts`: `detectFileType()` and `FILE_TYPES`; the CV parser uses it. Stricter than before: a DOCX must be a ZIP holding Word's parts (any ZIP passed before, including Excel and PowerPoint files), and a DOC must hold Word's `WordDocument` stream (old Excel and PowerPoint files passed before). New `test/make-docx.ts` builds a genuine Word file; the real Word parser reads it, so DOCX resumes are now tested too. New `test/file-types.test.ts`. Going back to "any ZIP is a DOCX" failed a test. 36 tests pass. |
+| 2. Storage module: S3 upload, delete and 5-minute signed download links that force a download, plus the in-memory storage for tests | In progress | |
+| 3. Document table: the first real table, its migration, and the pagination helpers checked against it | To do | |
+| 4. Documents service: store (type check, hash, reuse within the owner, upload, record), download link, delete | To do | The "done when" test. |
+| 5. Storage account: a dev bucket and keys, and a check against the real bucket | To do | Needs you: R2 or Neon Object Storage. |
+| 6. Docs: plan, README | To do | |
 
 ## Notes for later
 
@@ -38,6 +35,20 @@ All tasks are done. The "done when" test holds: `/v1/docs/` loads with every fil
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 5, API documentation and CI
+
+Merged into `master` on 27 December 2026 (pull request #1). The "done when" test held: `/v1/docs/` loads, and CI passed on the pull request with all 31 tests on a fresh Neon database.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. OpenAPI document from the Zod schemas | Done | `routes/docs.routes.ts` builds it with `zod-openapi`; shared pieces in `lib/openapi.ts`. Error and health tests check real responses against the documented schemas. |
+| 2. Serve `/v1/openapi.json` and `/v1/docs/` | Done | Swagger UI from `node_modules`, under helmet's strict policy; only the 7 files the page uses are served. |
+| 3. Test-database check, and `npm test` without `.env.test` | Done | `test/check-test-database.ts` runs first; settings from the environment win over the file. |
+| 4. GitHub Actions | Done | Type check, build, audit, then migrations and tests on a temporary Neon branch of `dev`, deleted after each run. Fails if 0 tests ran. |
+| 5. CI access | Done | A Neon API key limited to this project, as the `NEON_API_KEY` secret, with the `NEON_PROJECT_ID` variable. |
+| 6. Pull request and CI | Done | Runs 1 to 4 failed (Prisma client not generated before the type check; settings outside the Actions repository settings), each fixed. |
+| 7. Docs | Done | README and plan describe the docs, the test-database check and CI. |
 
 ### Milestone 4, fresh schema
 
