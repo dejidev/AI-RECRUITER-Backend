@@ -1,5 +1,8 @@
+import { Router, type RequestHandler } from "express";
+import swaggerUi from "swagger-ui-express";
 import { z } from "zod";
 import { createDocument, type ZodOpenApiPathsObject } from "zod-openapi";
+import { HttpError } from "../lib/http.js";
 import { errorResponses, jsonResponse } from "../lib/openapi.js";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "../lib/pagination.js";
 
@@ -37,6 +40,53 @@ const systemPaths: ZodOpenApiPathsObject = {
 export const openApiDocument = createDocument({
   openapi: "3.1.0",
   info: { title: "AI Recruiter API", version: "v1", description },
-  tags: [{ name: "System", description: "Health checks and API documentation." }],
+  tags: [{ name: "System", description: "Health checks." }],
   paths: { ...systemPaths },
 });
+
+/**
+ * GET /v1/openapi.json, the document itself (the frontend can generate its API client
+ * from it), and GET /v1/docs/, a Swagger UI page that reads it. Swagger UI's files are
+ * served from node_modules, so the page needs no CDN and works under helmet's strict
+ * Content Security Policy.
+ */
+export const docsRouter = Router();
+
+docsRouter.get("/openapi.json", (_req, res) => {
+  res.json(openApiDocument);
+});
+
+/**
+ * The files the page uses. Swagger UI's package also holds a demo page and an OAuth
+ * helper; anything not listed here answers 404 instead.
+ */
+const PAGE_FILES = new Set([
+  "/",
+  "/swagger-ui-init.js",
+  "/swagger-ui-bundle.js",
+  "/swagger-ui-standalone-preset.js",
+  "/swagger-ui.css",
+  "/favicon-32x32.png",
+  "/favicon-16x16.png",
+]);
+
+const onlyThePage: RequestHandler = (req, res, next) => {
+  if (!PAGE_FILES.has(req.path)) throw new HttpError(404, "Not found");
+  // The page loads its files by relative paths, which only work from /v1/docs/.
+  // The redirect target is fixed, so nothing from the request is echoed back.
+  if (req.path === "/" && !req.originalUrl.split("?")[0]!.endsWith("/")) return res.redirect("docs/");
+  next();
+};
+
+docsRouter.use(
+  "/docs",
+  onlyThePage,
+  swaggerUi.serve,
+  swaggerUi.setup(undefined, {
+    customSiteTitle: "AI Recruiter API docs",
+    // Relative to /v1/docs/. Fixed, so a ?url= in the address can't load another document.
+    swaggerUrl: "../openapi.json",
+    // Don't send the document to swagger.io's online validator.
+    swaggerOptions: { validatorUrl: null },
+  }),
+);

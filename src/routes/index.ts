@@ -1,8 +1,12 @@
 import { Router } from "express";
+import { docsRouter } from "./docs.routes.js";
 
 /**
  * The new API. app.ts mounts this under /v1, and each feature adds its router here
  * as it is built, for example `v1Router.use("/auth", authRouter)` in milestone 8.
- * Until then it is empty, so every /v1 path answers 404 in the standard error format.
+ * For now it only serves the API docs, so every other /v1 path answers 404 in the
+ * standard error format.
  */
 export const v1Router = Router();
+
+v1Router.use(docsRouter);
