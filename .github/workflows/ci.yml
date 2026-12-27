@@ -1,0 +1,85 @@
+# Checks every pull request and every push to master: type check, build, dependency
+# audit, then migrations and all tests on a short-lived Neon branch.
+#
+# Needs two repository settings (Settings > Secrets and variables > Actions):
+#   NEON_API_KEY     secret    an API key that can only reach this Neon project
+#   NEON_PROJECT_ID  variable  the Neon project id
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+# A newer push to the same branch or pull request cancels the run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Type check, build, audit and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      NEON_BRANCH: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      TEST_DATABASE: ai_recruiter_ci_test
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+      - name: Install the Neon CLI
+        run: npm install --global neon@9.22.5
+
+      # A new branch of `dev` with a new, empty database: migrations run from scratch on
+      # every run. The branch expires after 2 hours in case the delete step never runs.
+      - name: Create a Neon branch with an empty test database
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          expires=$(date -u -d "+2 hours" +%Y-%m-%dT%H:%M:%SZ)
+          neon branches create --name "$NEON_BRANCH" --parent dev --expires-at "$expires" --no-secrets --no-analytics > /dev/null
+          neon databases create --branch "$NEON_BRANCH" --name "$TEST_DATABASE" --no-analytics > /dev/null
+          pooled=$(neon connection-string "$NEON_BRANCH" --database-name "$TEST_DATABASE" --pooled --no-analytics)
+          direct=$(neon connection-string "$NEON_BRANCH" --database-name "$TEST_DATABASE" --no-analytics)
+          echo "::add-mask::$(node -e 'console.log(new URL(process.argv[1]).password)' "$direct")"
+          echo "::add-mask::$pooled"
+          echo "::add-mask::$direct"
+          echo "DATABASE_URL=$pooled" >> "$GITHUB_ENV"
+          echo "DATABASE_URL_UNPOOLED=$direct" >> "$GITHUB_ENV"
+
+      - name: Run migrations and tests
+        run: npm test
+        env:
+          JWT_SECRET: ci-only-throwaway-value-used-nowhere-else-0000
+          CORS_ORIGINS: http://localhost:3000
+          FRONTEND_URL: http://localhost:3000
+          RATE_LIMIT: "off"
+          LOG_LEVEL: silent
+
+      - name: Delete the Neon branch
+        if: always()
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: neon branches delete "$NEON_BRANCH" --no-analytics > /dev/null || echo "Nothing to delete, or it failed; the branch expires on its own."
