@@ -23,6 +23,9 @@ async function call(method: string, path: string, opts: { token?: string; body?:
   return { status: res.status, body: (await res.json()) as any };
 }
 
+/** A response's status and error code, for one-line checks such as [404, "NOT_FOUND"]. */
+const outcome = (res: { status: number; body: any }) => [res.status, res.body.error?.code];
+
 async function signUp(email: string): Promise<string> {
   const res = await call("POST", "/auth/email/sign-up", { body: { email, password: PASSWORD } });
   return res.body.token;
@@ -73,7 +76,7 @@ test("sign-up and sign-in", async () => {
   const up = await call("POST", "/auth/email/sign-up", { body: good });
   assert.equal(up.status, 201);
   assert.equal(up.body.data.userId, "auth@example.com");
-  assert.equal((await call("POST", "/auth/email/sign-up", { body: good })).status, 409);
+  assert.deepEqual(outcome(await call("POST", "/auth/email/sign-up", { body: good })), [409, "CONFLICT"]);
 
   assert.equal((await call("POST", "/auth/email/sign-in", { body: good })).status, 200);
   const bad = await call("POST", "/auth/email/sign-in", { body: { ...good, password: "nope" } });
@@ -83,7 +86,10 @@ test("sign-up and sign-in", async () => {
   );
 
   const weak = { email: "weak@example.com", password: "password" };
-  assert.equal((await call("POST", "/auth/email/sign-up", { body: weak })).status, 400);
+  assert.deepEqual(outcome(await call("POST", "/auth/email/sign-up", { body: weak })), [
+    400,
+    "VALIDATION_FAILED",
+  ]);
 });
 
 test("recruiter routes need a valid token", async () => {
@@ -95,8 +101,9 @@ test("recruiter routes need a valid token", async () => {
     ["GET", "/apply/1/resume"],
     ["GET", "/role-matching/list"],
   ] as const) {
-    assert.equal((await call(method, path)).status, 401, `${method} ${path}`);
-    assert.equal((await call(method, path, { token: "junk" })).status, 401, `${method} ${path}`);
+    const expected = [401, "UNAUTHENTICATED"];
+    assert.deepEqual(outcome(await call(method, path)), expected, `${method} ${path}`);
+    assert.deepEqual(outcome(await call(method, path, { token: "junk" })), expected, `${method} ${path}`);
   }
 });
 
@@ -115,10 +122,10 @@ test("job lifecycle", async () => {
   assert.deepEqual([list.total, list.data[0].jobTitle, list.data[0].isActive], [1, "Lead", false]);
 
   const invalid = { ...job, salaryMin: 5, salaryMax: 1 };
-  assert.equal((await call("POST", "/job", { token, body: invalid })).status, 400);
+  assert.deepEqual(outcome(await call("POST", "/job", { token, body: invalid })), [400, "VALIDATION_FAILED"]);
 
   assert.equal((await call("DELETE", `/job/${id}`, { token })).status, 200);
-  assert.equal((await call("GET", `/job/${id}`, { token })).status, 404);
+  assert.deepEqual(outcome(await call("GET", `/job/${id}`, { token })), [404, "NOT_FOUND"]);
 });
 
 test("applying and moving an applicant", async () => {
@@ -126,7 +133,7 @@ test("applying and moving an applicant", async () => {
   const id = await createJob(token);
 
   assert.equal((await applyTo(id)).status, 201);
-  assert.equal((await applyTo(id)).status, 409);
+  assert.deepEqual(outcome(await applyTo(id)), [409, "CONFLICT"]);
 
   const [application] = (await call("GET", "/apply", { token })).body.data;
   assert.equal(application.candidate.name, "Ada Obi");
@@ -137,7 +144,10 @@ test("applying and moving an applicant", async () => {
 
   const path = `/apply/${application.id}`;
   assert.equal((await call("PUT", path, { token, body: { status: "hired" } })).status, 200);
-  assert.equal((await call("PUT", path, { token, body: { status: "promoted" } })).status, 400);
+  assert.deepEqual(outcome(await call("PUT", path, { token, body: { status: "promoted" } })), [
+    400,
+    "VALIDATION_FAILED",
+  ]);
   assert.equal((await call("GET", "/apply", { token })).body.data[0].status, "hired");
 
   const file = await fetch(`${base}${path}/resume`, { headers: { Authorization: token } });
@@ -149,11 +159,11 @@ test("bad uploads and closed jobs are refused", async () => {
   const token = await signUp("closed@example.com");
   const open = await createJob(token);
   const text = new TextEncoder().encode("just text, renamed to .pdf");
-  assert.equal((await applyTo(open, text)).status, 400);
-  assert.equal((await applyTo(open, new Uint8Array(6 * 1024 * 1024))).status, 413);
-  assert.equal((await applyTo("missing")).status, 404);
-  assert.equal((await applyTo(await createJob(token, { isActive: false }))).status, 410);
-  assert.equal((await applyTo(await createJob(token, { deadline: "2020-01-01" }))).status, 410);
+  assert.deepEqual(outcome(await applyTo(open, text)), [400, "BAD_REQUEST"]);
+  assert.deepEqual(outcome(await applyTo(open, new Uint8Array(6 * 1024 * 1024))), [413, "FILE_TOO_LARGE"]);
+  assert.deepEqual(outcome(await applyTo("missing")), [404, "NOT_FOUND"]);
+  assert.deepEqual(outcome(await applyTo(await createJob(token, { isActive: false }))), [410, "GONE"]);
+  assert.deepEqual(outcome(await applyTo(await createJob(token, { deadline: "2020-01-01" }))), [410, "GONE"]);
 });
 
 test("recruiters cannot see or change each other's data", async () => {
