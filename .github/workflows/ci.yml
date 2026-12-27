@@ -58,12 +58,14 @@ jobs:
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
+          missing=0
           if [ -z "$NEON_API_KEY" ]; then
-            echo "::error::The NEON_API_KEY repository secret is missing or empty."; exit 1
+            echo "::error::The NEON_API_KEY repository secret is missing or empty (Settings > Secrets and variables > Actions > Secrets tab > Repository secrets)."; missing=1
           fi
           if [ -z "$NEON_PROJECT_ID" ]; then
-            echo "::error::The NEON_PROJECT_ID repository variable is missing or empty (Settings > Secrets and variables > Actions > Variables)."; exit 1
+            echo "::error::The NEON_PROJECT_ID repository variable is missing or empty (Settings > Secrets and variables > Actions > Variables tab > Repository variables)."; missing=1
           fi
+          [ "$missing" = 0 ] || exit 1
 
           # Runs a Neon CLI command. If it fails, its message becomes an error note on the
           # run (readable without the logs), written to fd 3: the step's own output.
