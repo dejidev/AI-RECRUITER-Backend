@@ -77,7 +77,10 @@ test("sign-up and sign-in", async () => {
 
   assert.equal((await call("POST", "/auth/email/sign-in", { body: good })).status, 200);
   const bad = await call("POST", "/auth/email/sign-in", { body: { ...good, password: "nope" } });
-  assert.deepEqual([bad.status, bad.body.message], [401, "Invalid Credentials"]);
+  assert.deepEqual(
+    [bad.status, bad.body.error.code, bad.body.error.message],
+    [401, "UNAUTHENTICATED", "Invalid Credentials"],
+  );
 
   const weak = { email: "weak@example.com", password: "password" };
   assert.equal((await call("POST", "/auth/email/sign-up", { body: weak })).status, 400);

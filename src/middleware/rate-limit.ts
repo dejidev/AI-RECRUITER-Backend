@@ -1,5 +1,6 @@
 import { rateLimit } from "express-rate-limit";
 import { env } from "../env.js";
+import { HttpError } from "../lib/http.js";
 
 export const limit = (max: number, minutes: number) =>
   rateLimit({
@@ -8,9 +9,6 @@ export const limit = (max: number, minutes: number) =>
     standardHeaders: "draft-8",
     legacyHeaders: false,
     skip: () => env.RATE_LIMIT === "off",
-    message: {
-      status_code: 429,
-      status: "error",
-      message: "Too many requests. Please try again later.",
-    },
+    // Through the error handler, so the response has the standard error format.
+    handler: (_req, _res, next) => next(new HttpError(429, "Too many requests. Please try again later.")),
   });
