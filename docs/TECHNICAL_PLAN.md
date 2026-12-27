@@ -71,7 +71,7 @@ Each feature has a file in each layer it needs, named after the feature: `routes
 
 ### Rules for each layer
 
-- **Routes** only connect a URL and its middleware to a controller. No logic.
+- **Routes** only connect a URL and its middleware to a controller. No logic. Each routes file also describes its paths for the API docs, next to the router, using the shared pieces in `lib/openapi.ts`; `routes/docs.routes.ts` gathers them into one OpenAPI document.
 - **Controllers** validate the request with a schema, call one or more services and send the response. They don't query the database.
 - **Services** hold the actual rules, such as who can move a candidate or when a job closes. They never see `req` or `res`, so queue handlers can call them too. A broken rule throws an `HttpError`.
 - **Schemas** are Zod schemas for request bodies and response shapes, also used to generate the OpenAPI docs.
@@ -145,7 +145,7 @@ About 40 tables in eight groups, each added by the milestone that needs it. Ever
 - Errors return `{ error: { code, message, details, requestId } }`. The `code` is stable, such as `NOT_FOUND`, `VALIDATION_FAILED` or `JOB_CLOSED`, so the frontend never has to read messages. `details` lists the invalid fields when there are any. `requestId` matches the response's `X-Request-Id` header, so a user can quote it when reporting a problem. The codes are listed in `src/lib/http.ts` (built in milestone 3).
 - Uploads go straight to the API (5 MB limit), which validates them before storing.
 - Paystack webhooks verify the signature header before anything else.
-- Docs served at `/v1/docs`, and the raw spec at `/v1/openapi.json`.
+- Docs served at `/v1/docs/` (Swagger UI, from our own server), and the raw spec at `/v1/openapi.json` (OpenAPI 3.1, built with `zod-openapi`). Tests check real responses against the documented schemas, so the docs can't quietly drift from the code.
 - A record in another hiring account answers 404, not 403, so ids can't be used to probe what exists.
 - Checkout and CV import accept an `Idempotency-Key` header, so a retried request never charges or imports twice.
 - Status codes: 400 invalid input, 401 not signed in, 403 not allowed, 404 not found, 409 conflict (such as a duplicate application), 413 file too large, 429 too many requests.
@@ -467,9 +467,10 @@ The worker is a second process from the same codebase. It connects with Neon's d
 ### Testing
 
 - API tests with Node's test runner, as now, against a test database: locally the `ai_recruiter_test` database on the Neon `dev` branch, in CI a short-lived Neon branch. No Docker: it used too much internet data (decided 26 December 2026).
+- `npm test` first checks that both database URLs point at a database whose name ends in `_test`, before migrations or tests run.
 - Claude, email, Paystack and R2 are replaced in tests by fakes that return recorded responses, so tests are free and fast.
 - The AI evaluation set runs separately, only when prompts or models change, because it costs money.
-- GitHub Actions runs type checks, tests and the audit on every push.
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every push to `master`: type check, build, `npm audit --audit-level=high`, then migrations and every test on a new Neon branch of `dev` with an empty database. The branch is deleted at the end, and expires after 2 hours if that fails. It uses a Neon API key that can only reach this project, given only to the steps that call Neon.
 
 ### Environments
 
@@ -603,5 +604,7 @@ Confirmed on 22 December 2026.
 | Tests | Run against an `ai_recruiter_test` database on Neon; no Docker (decided 26 December 2026) | |
 | Ids | UUIDv7, created by the database with Postgres 18's `uuidv7()` (decided 27 December 2026) | Prisma's `@default(uuid(7))`, which creates them in the app, if ever on an older Postgres |
 | Removing the prototype tables | A migration drops them; the migration history is kept, so every database updates the normal way (27 December 2026) | |
+| API docs page | Swagger UI served from our own server (27 December 2026) | Scalar or Redoc loaded from a CDN: no install, but downloads on most visits and needs a looser Content Security Policy |
+| CI database | A short-lived Neon branch per run, with an empty database (27 December 2026) | A Postgres container in GitHub Actions: no API key needed, but not the same service as production |
 
 Progress, milestone by milestone, is tracked in [PROGRESS.md](PROGRESS.md).

@@ -22,7 +22,7 @@ Decisions for this milestone:
 | 4. GitHub Actions: type check, build, `npm audit`, and the tests on a short-lived Neon branch | Done | `.github/workflows/ci.yml`, on every pull request and every push to `master`. One job: `npm ci`, type check, build, `npm audit --audit-level=high`, then a Neon branch `ci-<run id>` from `dev` with a new empty `ai_recruiter_ci_test` database, `npm test` on it (migrations from scratch, then every test), and the branch deleted even if a step fails; it also expires after 2 hours. The Neon API key reaches only the two Neon steps, not `npm ci`, and the database URLs are masked in the logs. Rehearsed locally with the same commands and my Neon login: both migrations applied to the empty database, 31 tests passed in 56 seconds, and the branch was deleted (only `dev` and `production` remain). |
 | 5. CI access: a Neon API key for this project only, saved in GitHub as a secret | In progress | Needs you: GitHub secrets can only be added in the browser here (the GitHub CLI isn't installed). |
 | 6. Open a pull request and see CI pass | To do | The "done when" test. |
-| 7. Docs: plan, README | To do | |
+| 7. Docs: plan, README | Done | Done before tasks 5 and 6, so the pull request holds the whole milestone. README: CI badge, docs link, the test-database check, CI, structure and contributing rules. Plan: routes files describe their own docs, how the docs are served and checked, the CI steps, and decision rows for the docs page and the CI database. |
 
 ## Notes for later
 

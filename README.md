@@ -1,5 +1,7 @@
 # AI Recruiter API
 
+[![CI](https://github.com/dejidev/AI-RECRUITER-Backend/actions/workflows/ci.yml/badge.svg)](https://github.com/dejidev/AI-RECRUITER-Backend/actions/workflows/ci.yml)
+
 Backend for AI Recruiter: a free job board for Nigeria, with a paid AI hiring tool for recruiters.
 
 - **Job seekers** build a profile, search jobs and apply with one click, for free.
@@ -27,7 +29,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 4 (milestones 1 to 3 done) |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 5 (milestones 1 to 4 done) |
 | 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
@@ -39,7 +41,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | 10. Admin: staff tools, moderation, merges | 35–37 | Planned |
 | 11. Launch: hardening and production deploy | 38–40 | Planned |
 
-Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids and cursor pagination helpers. There are no tables or feature endpoints yet: the first table (for stored files) arrives in milestone 6, and the first endpoints, sign-up and sign-in, in milestone 8.
+Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, and CI on every pull request. There are no tables or feature endpoints yet: the first table (for stored files) arrives in milestone 6, and the first endpoints, sign-up and sign-in, in milestone 8.
 
 ## Tech stack
 
@@ -89,17 +91,19 @@ npm run db:deploy        # applies migrations
 npm run dev              # http://localhost:8080, restarts on changes
 ```
 
-`GET /health` returns `{"status":"ok"}` when the server and database are working.
+`GET /health` returns `{"status":"ok"}` when the server and database are working. The API docs are at http://localhost:8080/v1/docs/.
 
 ### 4. Run the tests
 
-The tests use their own database, `ai_recruiter_test`, on the Neon `dev` branch, and wipe it on every run. They refuse to run unless the database name ends in `_test`.
+The tests use their own database, `ai_recruiter_test`, on the Neon `dev` branch, and may delete anything in it. `npm test` refuses to start, before migrations or tests touch anything, unless both database URLs point at a database whose name ends in `_test`.
 
 ```bash
 cp .env.test.example .env.test
 ```
 
-Then fill in the two URLs in `.env.test` using the `neon cs` commands written in that file, and run `npm test`. Never commit `.env.test`: like `.env`, it holds a password and is in `.gitignore`. A full run takes about a minute and a half, because every query goes to Neon's servers in the US.
+Then fill in the two URLs in `.env.test` using the `neon cs` commands written in that file, and run `npm test`. Never commit `.env.test`: like `.env`, it holds a password and is in `.gitignore`. A full run takes about a minute, because every query goes to Neon's servers in the US.
+
+On GitHub, CI runs the same tests on every pull request, on a fresh Neon branch it creates and deletes each time (see `.github/workflows/ci.yml`). It runs on GitHub's computers, so it uses none of your internet data.
 
 ## Scripts
 
@@ -109,7 +113,7 @@ Then fill in the two URLs in `.env.test` using the `neon cs` commands written in
 | `npm run build` | Empty `dist/`, generate the Prisma client and compile TypeScript into `dist/` |
 | `npm start` | Run the compiled build |
 | `npm run typecheck` | Type-check without building |
-| `npm test` | Run the API tests against the test database in `.env.test` (see step 4) |
+| `npm test` | Check the database is a test one, apply migrations, then run every test (see step 4) |
 | `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma`, then run `npx prisma generate` |
 | `npm run db:deploy` | Apply migrations to the database in `.env` |
 | `npm run db:studio` | Browse the database in Prisma Studio |
@@ -122,18 +126,20 @@ The code follows MVC, with one folder per layer:
 src/
   app.ts, server.ts   Express setup and startup
   env.ts              environment validation
-  routes/             which URL goes to which controller; index.ts holds the /v1 API
+  routes/             which URL goes to which controller, and each route's API docs;
+                      index.ts holds the /v1 API, docs.routes.ts the OpenAPI document
   controllers/        handle each request and send the JSON response (from milestone 8)
   services/           business rules (today: CV file-type check and text extraction)
   schemas/            request validation (Zod); common.schema.ts checks ids
   middleware/         request logging, errors, rate limits, uploads
-  lib/                shared helpers: database client, logger, error codes,
-                      pagination, password hashing
+  lib/                shared helpers: database client, logger, error codes, pagination,
+                      OpenAPI building blocks, password hashing
 prisma/
   schema.prisma       the models: every table and relation, and the template for new ones
   migrations/
-test/                 tests
+test/                 tests, and the check that they only run on a *_test database
 docs/                 product scope, technical plan, progress
+.github/workflows/    CI
 neon.ts               Neon project configuration
 ```
 
@@ -145,7 +151,8 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 
 ## API basics
 
-- **New endpoints live under `/v1`.** It is empty for now, so every `/v1` path answers 404; milestone 5 adds the API docs at `/v1/docs`, and milestone 8 the first features. `GET /health` stays at the root for the host's checks.
+- **New endpoints live under `/v1`.** The first features arrive in milestone 8; until then every other `/v1` path answers 404. `GET /health` stays at the root for the host's checks.
+- **The API docs are generated from the code**, from the same Zod schemas that check requests, so they can't drift from it. Browse them at `/v1/docs/`; the OpenAPI document itself is at `/v1/openapi.json`, for generating a typed client in the frontend.
 - **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.
 - **Ids are UUIDv7s**, such as `0193f8c4-7a1e-7c3b-9d2e-4f5a6b7c8d9e`. They sort by creation time and are safe to show in URLs. Anything else in an id's place is refused with `VALIDATION_FAILED`.
 - **Lists come one page at a time**, newest first, as `{ "data": [...], "nextCursor": "..." }`. Ask for the next page with `?cursor=<nextCursor>`, and set the page size with `?limit=` (default 20, at most 100). `nextCursor` is `null` on the last page.
@@ -169,6 +176,7 @@ The prototype's API (everything under `/interface`) and its tables were removed 
 ## Contributing
 
 - Work on a branch and open a pull request; don't commit to `master` directly.
-- Keep `npm run build` and `npm test` passing.
+- Keep `npm run build` and `npm test` passing. CI checks both on every pull request, along with the type check and `npm audit`.
+- Describe every new route in its routes file, next to the router, so it appears in the API docs.
 - Schema changes go through `npm run db:migrate`, never hand-written SQL against a shared database.
 - Never commit secrets: `.env`, API keys or database URLs.
