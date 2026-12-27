@@ -29,7 +29,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 5 (milestones 1 to 4 done) |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestones 1 to 6 done, 7 next |
 | 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
@@ -41,7 +41,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | 10. Admin: staff tools, moderation, merges | 35–37 | Planned |
 | 11. Launch: hardening and production deploy | 38–40 | Planned |
 
-Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, and CI on every pull request. There are no tables or feature endpoints yet: the first table (for stored files) arrives in milestone 6, and the first endpoints, sign-up and sign-in, in milestone 8.
+Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, CI on every pull request, and file storage: the first table (`Document`, one row per stored file), uploads to Neon Object Storage, each file stored once per owner, and 5-minute download links. There are no feature endpoints yet: the first, sign-up and sign-in, arrive in milestone 8.
 
 ## Tech stack
 
@@ -51,7 +51,8 @@ Already done: the database on Neon Postgres (pooled connection for the app, dire
 | Database | PostgreSQL on [Neon](https://neon.com), Prisma 7 with the `pg` driver |
 | Validation | Zod |
 | Logging | pino: JSON lines by default, readable lines with `LOG_FORMAT=pretty` |
-| Chosen, not built yet | pg-boss (job queue), Cloudflare R2 (file storage), Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Sentry (error tracking), Render (hosting) |
+| File storage | [Neon Object Storage](https://neon.com/docs/storage/overview) through its S3 API, requests signed with `aws4fetch` |
+| Chosen, not built yet | pg-boss (job queue), Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Sentry (error tracking), Render (hosting) |
 
 These were confirmed on 22 December 2026; see "Confirmed decisions" in the technical plan.
 
@@ -78,6 +79,7 @@ Then fill in `.env`:
 - **Database:** run `neon checkout dev`. It writes `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used by migrations) for the `dev` branch.
 - **`JWT_SECRET`:** at least 32 random characters. The example file shows a command that generates one.
 - **Logs:** the example file sets `LOG_FORMAT=pretty`, which prints short, readable lines. Leave it out on the server, where JSON lines are easier to search.
+- **Files:** `STORAGE_DRIVER=memory` works with no account, but uploads are lost when the server stops. To use the `dev` branch's `documents` bucket, run `neon env pull --branch dev -s object-storage --file <a file outside the repo>`, copy the four `AWS_*` lines into `.env`, set `STORAGE_DRIVER=s3` and `STORAGE_BUCKET=documents`, then run `npm run check:storage`. Those keys work only for `dev`.
 
 Never commit `.env`. It's already in `.gitignore`.
 
@@ -117,6 +119,7 @@ On GitHub, CI runs the same tests on every pull request, on a fresh Neon branch 
 | `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma`, then run `npx prisma generate` |
 | `npm run db:deploy` | Apply migrations to the database in `.env` |
 | `npm run db:studio` | Browse the database in Prisma Studio |
+| `npm run check:storage` | Upload, download and delete a small file in the bucket set in `.env`, to check the storage keys |
 
 ## Project structure
 
@@ -129,15 +132,16 @@ src/
   routes/             which URL goes to which controller, and each route's API docs;
                       index.ts holds the /v1 API, docs.routes.ts the OpenAPI document
   controllers/        handle each request and send the JSON response (from milestone 8)
-  services/           business rules (today: CV file-type check and text extraction)
+  services/           business rules (today: stored files, and CV text extraction)
   schemas/            request validation (Zod); common.schema.ts checks ids
   middleware/         request logging, errors, rate limits, uploads
   lib/                shared helpers: database client, logger, error codes, pagination,
-                      OpenAPI building blocks, password hashing
+                      OpenAPI building blocks, password hashing, file types, file storage
 prisma/
   schema.prisma       the models: every table and relation, and the template for new ones
   migrations/
 test/                 tests, and the check that they only run on a *_test database
+scripts/              checks run by hand, such as check-storage.ts
 docs/                 product scope, technical plan, progress
 .github/workflows/    CI
 neon.ts               Neon project configuration

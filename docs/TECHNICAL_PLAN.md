@@ -9,7 +9,7 @@ The current backend (Express 5, TypeScript, Prisma 7, Postgres on Neon) is a sou
 ```
 Clients:           Web app (new frontend) · Admin console (staff only)
 Our services:      API (Express, /v1, OpenAPI) · Worker (queue jobs, schedules)
-Storage:           Postgres on Neon (data, queue, search) · Cloudflare R2 (CV files, logos)
+Storage:           Postgres on Neon (data, queue, search) · Neon Object Storage (CV files, logos)
 Outside services:  Claude API · Email (Resend) · Paystack · Turnstile
 ```
 
@@ -23,7 +23,7 @@ Everything new has a free tier big enough for development and the first users.
 | Database | Postgres on Neon, Prisma 7 with the `pg` driver (kept) | Set up and verified. Use a Neon `dev` branch for development so the `production` branch stays clean. |
 | Validation | Zod (kept) | The same schemas validate requests and generate the API docs. |
 | Job queue | pg-boss | Runs on the Postgres we already have, so no Redis service to pay for or run. Handles retries, delays and schedules. |
-| File storage | Cloudflare R2 through the S3 SDK | 10 GB free and no download fees. S3-compatible, so moving to Neon Object Storage or AWS later is a configuration change. |
+| File storage | Neon Object Storage, through `aws4fetch` (a small S3 request signer) | Part of the Neon project we already use: no second provider or payment card, and buckets branch with the database. It speaks the S3 API with the standard `AWS_*` settings, so moving to Cloudflare R2 or AWS S3 is a settings change. |
 | AI | Claude API, official `@anthropic-ai/sdk` | Structured output for reliable scores; Batch API for bulk imports at half price; prompt caching for repeated job descriptions. |
 | Email | Resend | Free tier and a simple API. Sent through a notification layer so SMS can be added later. |
 | Payments | Paystack subscriptions and webhooks | Naira billing; also covers Ghana, Kenya and South Africa. |
@@ -373,9 +373,9 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 
 ## CV storage
 
-Files go in object storage, and the database keeps only small records about them. Storage stays nearly free: about 3 GB for 10,000 CVs, which fits in R2's free 10 GB.
+Files go in object storage, and the database keeps only small records about them. Storage stays small: about 3 GB for 10,000 CVs.
 
-**Upload flow:** receive file (5 MB max) → check real file type → hash with SHA-256 → reuse if the same file is already stored → save to R2 → create Document row → queue text extraction → queue AI screening, if enabled.
+**Upload flow:** receive file (5 MB max) → check real file type → hash with SHA-256 → reuse if the same file is already stored → save to object storage → create Document row → queue text extraction → queue AI screening, if enabled.
 
 ### Rules
 
@@ -389,8 +389,8 @@ Files go in object storage, and the database keeps only small records about them
 - When a job closes, files of candidates who weren't hired get a `deleteAfter` date 6 months later.
 - Deleting a seeker account deletes their files and profile at once.
 - Imported candidates who opt out are deleted from that hiring account.
-- A daily worker task deletes due files from R2 and clears their rows.
-- An R2 expiry rule clears any upload left unfinished for a day.
+- A daily worker task deletes due files from storage and clears their rows.
+- A weekly task deletes stored files that have no Document row: an upload is saved before its row, so one can be left behind if the server stops in between.
 - This also meets the Nigeria Data Protection Act's rule against keeping personal data longer than needed.
 
 > Virus scanning: files are checked by type, size and parse in the worker, and are never shown inline in the browser. Full antivirus scanning (ClamAV in the worker) is added before launch, because it needs about 1 GB of memory and a paid worker instance.
@@ -468,14 +468,14 @@ The worker is a second process from the same codebase. It connects with Neon's d
 
 - API tests with Node's test runner, as now, against a test database: locally the `ai_recruiter_test` database on the Neon `dev` branch, in CI a short-lived Neon branch. No Docker: it used too much internet data (decided 26 December 2026).
 - `npm test` first checks that both database URLs point at a database whose name ends in `_test`, before migrations or tests run.
-- Claude, email, Paystack and R2 are replaced in tests by fakes that return recorded responses, so tests are free and fast.
+- Claude, email, Paystack and file storage are replaced in tests by fakes that return recorded responses, so tests are free and fast.
 - The AI evaluation set runs separately, only when prompts or models change, because it costs money.
 - GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every push to `master`: type check, build, `npm audit --audit-level=high`, then migrations and every test on a new Neon branch of `dev` with an empty database. The branch is deleted at the end, and expires after 2 hours if that fails. It uses a Neon API key that can only reach this project, given only to the steps that call Neon.
 
 ### Environments
 
-- **Local:** the Neon `dev` branch, an R2 dev bucket, email to a test inbox.
-- **Production:** Render web service and worker, the Neon `production` branch, the R2 production bucket.
+- **Local:** the Neon `dev` branch with its `documents` bucket, email to a test inbox. `npm run check:storage` checks the storage keys.
+- **Production:** Render web service and worker, the Neon `production` branch with its own `documents` bucket.
 - Migrations run with Neon's direct URL as a release step before the new version starts.
 - Neon's point-in-time restore covers database mistakes; deleted CV files are not recoverable by design.
 
@@ -501,7 +501,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 | 3 | `/v1` routing, the new error format and structured logging | Tests cover the new error shape and status codes |
 | 4 | Fresh schema: remove the prototype API and tables, add UUIDv7 ids and cursor pagination helpers | Migrations run on a clean database and the health check passes |
 | 5 | API documentation and CI: OpenAPI from the Zod schemas, GitHub Actions for type checks, tests and audit | `/v1/docs` loads and CI passes on a pull request |
-| 6 | File storage: R2 module, Document table, signed download links, fake storage for tests | Upload, hash reuse and download are tested |
+| 6 | File storage: storage module, Document table, signed download links, fake storage for tests | Upload, hash reuse and download are tested |
 | 7 | Job queue and worker: pg-boss, the worker process, Sentry hook | A test job runs in the worker; the app runs with or without Sentry |
 
 ### Phase 2: Identity
@@ -583,7 +583,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 
 | # | Milestone | Done when |
 | --- | --- | --- |
-| 38 | File retention tasks and antivirus scanning | Due files are deleted and an infected test file is refused |
+| 38 | File retention tasks (due files, files with no record) and antivirus scanning | Due files are deleted and an infected test file is refused |
 | 39 | Security review, rate limit tuning, load test | Findings are fixed and the load test meets its target |
 | 40 | Production deploy on Render, monitoring alerts, backup and restore test | Production is live and a restore has been tested |
 
@@ -593,7 +593,7 @@ Confirmed on 22 December 2026.
 
 | Choice | Decision | Fallback if it stops fitting |
 | --- | --- | --- |
-| File storage | Cloudflare R2 | Neon Object Storage or AWS S3 (same S3 interface) |
+| File storage | Neon Object Storage (changed from Cloudflare R2 on 27 December 2026: no second account or payment card, and files branch with the database) | Cloudflare R2 or AWS S3 (same S3 interface) |
 | Job queue | pg-boss on Postgres | BullMQ with Redis (Upstash), if the queue gets very busy |
 | Email provider | Resend | Brevo |
 | Hosting | Render (web service and worker) | Railway or Fly.io |
