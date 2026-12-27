@@ -91,8 +91,16 @@ jobs:
           echo "DATABASE_URL=$pooled" >> "$GITHUB_ENV"
           echo "DATABASE_URL_UNPOOLED=$direct" >> "$GITHUB_ENV"
 
+      # Node's test runner passes when no test file matches, so this also checks that
+      # tests really ran, and leaves the count as a note on the run.
       - name: Run migrations and tests
-        run: npm test
+        shell: bash # with pipefail: a failing npm test fails the step despite tee
+        run: |
+          npm test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          tests=$(sed -n 's/^ℹ tests \([0-9][0-9]*\)$/\1/p' "$RUNNER_TEMP/test.log")
+          passed=$(sed -n 's/^ℹ pass \([0-9][0-9]*\)$/\1/p' "$RUNNER_TEMP/test.log")
+          if [ "${tests:-0}" -eq 0 ]; then echo "::error::No tests ran."; exit 1; fi
+          echo "::notice title=Tests::$passed of $tests tests passed."
         env:
           JWT_SECRET: ci-only-throwaway-value-used-nowhere-else-0000
           CORS_ORIGINS: http://localhost:3000
