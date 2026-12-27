@@ -17,8 +17,8 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. `/v1` router | Done | `routes/index.ts` holds `v1Router`, mounted at `/v1` in `app.ts`. Empty for now, so every `/v1` path answers 404. The prototype router is renamed `prototype`, with a note not to add to it. |
-| 2. Logger: `pino`, `LOG_LEVEL` and `LOG_FORMAT` settings, no more `console` calls in the server | In progress | |
-| 3. Request logging and request IDs | To do | |
+| 2. Logger: `pino`, `LOG_LEVEL` and `LOG_FORMAT` settings, no more `console` calls in the server | Done | `lib/logger.ts`. JSON lines by default (for hosting), readable coloured lines with `LOG_FORMAT=pretty` (local). Passwords, tokens and auth headers are redacted. `.env.test` sets `LOG_LEVEL=silent`. The one `console` call left is in `env.ts`, which reports bad settings before the logger can exist. Installed `pino`, `pino-http` (used in task 3) and `pino-pretty` (dev only): about 2 MB, 0 vulnerabilities. |
+| 3. Request logging and request IDs | In progress | |
 | 4. New error format: error codes, one error handler, rate limits through it | To do | |
 | 5. Tests for the error shape and status codes | To do | |
 | 6. Docs: plan conventions, README, env examples | To do | |

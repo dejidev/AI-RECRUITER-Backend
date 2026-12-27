@@ -11,6 +11,8 @@ const schema = z.object({
   FRONTEND_URL: z.url().transform((s) => s.replace(/\/+$/, "")),
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   RATE_LIMIT: z.enum(["on", "off"]).default("on"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  LOG_FORMAT: z.enum(["json", "pretty"]).default("json"),
 });
 
 const parsed = schema.safeParse(process.env);
