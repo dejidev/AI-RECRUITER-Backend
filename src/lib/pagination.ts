@@ -9,8 +9,16 @@ export const MAX_PAGE_SIZE = 100;
  * `nextCursor` from the previous page; leave it out for the first page.
  */
 export const pageQuery = z.object({
-  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-  cursor: id.optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_SIZE)
+    .default(DEFAULT_PAGE_SIZE)
+    .meta({ description: `How many items to return, from 1 to ${MAX_PAGE_SIZE}.` }),
+  cursor: id.optional().meta({
+    description: "The `nextCursor` from the previous page. Leave it out for the first page.",
+  }),
 });
 export type PageQuery = z.infer<typeof pageQuery>;
 

@@ -1,22 +1,32 @@
 /**
  * Stable error codes. The frontend acts on these, never on the message, so a message
- * can be reworded without breaking anything. Add new codes here as features need them.
+ * can be reworded without breaking anything. Add new codes here as features need them;
+ * the API docs list them from here too.
  */
-export type ErrorCode =
-  | "BAD_REQUEST"
-  | "VALIDATION_FAILED"
-  | "INVALID_JSON"
-  | "UNAUTHENTICATED"
-  | "FORBIDDEN"
-  | "NOT_FOUND"
-  | "CONFLICT"
-  | "GONE"
-  | "PAYLOAD_TOO_LARGE"
-  | "FILE_TOO_LARGE"
-  | "INVALID_UPLOAD"
-  | "UNSUPPORTED_MEDIA_TYPE"
-  | "RATE_LIMITED"
-  | "INTERNAL_ERROR";
+export const ERROR_CODES = [
+  "BAD_REQUEST",
+  "VALIDATION_FAILED",
+  "INVALID_JSON",
+  "UNAUTHENTICATED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "GONE",
+  "PAYLOAD_TOO_LARGE",
+  "FILE_TOO_LARGE",
+  "INVALID_UPLOAD",
+  "UNSUPPORTED_MEDIA_TYPE",
+  "RATE_LIMITED",
+  "INTERNAL_ERROR",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/** One item in an error's `details`: which field is wrong (null if none), and why. */
+export interface ErrorDetail {
+  field: string | null;
+  message: string;
+}
 
 /** The code used when a thrown error doesn't name one. */
 const CODE_FOR_STATUS: Partial<Record<number, ErrorCode>> = {
@@ -37,12 +47,12 @@ const CODE_FOR_STATUS: Partial<Record<number, ErrorCode>> = {
  */
 export class HttpError extends Error {
   readonly code: ErrorCode;
-  readonly details: unknown;
+  readonly details: ErrorDetail[] | undefined;
 
   constructor(
     readonly status: number,
     message: string,
-    options: { code?: ErrorCode; details?: unknown } = {},
+    options: { code?: ErrorCode; details?: ErrorDetail[] } = {},
   ) {
     super(message);
     this.code =

@@ -9,6 +9,7 @@ import { HttpError } from "../src/lib/http.js";
 import { errorHandler } from "../src/middleware/errors.js";
 import { limit } from "../src/middleware/rate-limit.js";
 import { requestLogger } from "../src/middleware/request-logger.js";
+import { errorBody } from "../src/schemas/common.schema.js";
 
 // The error format and status codes. No request here reaches the database:
 // each one fails before it would.
@@ -24,7 +25,10 @@ extra.get("/crash", () => {
   throw new Error("could not connect to postgres://admin:secret@db");
 });
 extra.get("/named", () => {
-  throw new HttpError(409, "Already done", { code: "CONFLICT", details: { id: 7 } });
+  throw new HttpError(409, "Already done", {
+    code: "CONFLICT",
+    details: [{ field: "slug", message: "is taken" }],
+  });
 });
 extra.get("/limited", limit(1, 1), (_req, res) => {
   res.json({ ok: true });
@@ -48,10 +52,15 @@ const postJson = (body: string): RequestInit => ({
   body,
 });
 
-/** Checks the standard error shape, status and code, and returns the error object. */
+/**
+ * Checks the standard error shape, status and code, and returns the error object.
+ * Every error here is also checked against the Error schema in the API docs.
+ */
 function assertError(res: Result, status: number, code: string) {
   assert.equal(res.status, status);
   assert.deepEqual(Object.keys(res.body), ["error"], "nothing outside `error`");
+  const documented = errorBody.safeParse(res.body);
+  assert.ok(documented.success, `matches the documented Error schema: ${documented.error?.message}`);
   const { error } = res.body;
   assert.equal(error.code, code);
   assert.ok(typeof error.message === "string" && error.message.length > 0, "has a message");
@@ -96,7 +105,7 @@ test("invalid fields are 400 VALIDATION_FAILED, each listed in details", async (
 test("a code and details named by the thrower pass through unchanged", async () => {
   const error = assertError(await call(extraApp, "/named"), 409, "CONFLICT");
   assert.equal(error.message, "Already done");
-  assert.deepEqual(error.details, { id: 7 });
+  assert.deepEqual(error.details, [{ field: "slug", message: "is taken" }]);
 });
 
 test("unexpected errors are 500 INTERNAL_ERROR and reveal nothing", async () => {

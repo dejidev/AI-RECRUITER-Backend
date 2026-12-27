@@ -2,32 +2,27 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 4, fresh schema
+## Current: milestone 5, API documentation and CI
 
-Branch: `milestone-4-fresh-schema`, from `master`.
+Branch: `milestone-5-docs-ci`, from `master`.
 
-**Done when:** migrations run on a clean database and the health check passes.
+**Done when:** `/v1/docs` loads and CI passes on a pull request.
 
 Decisions for this milestone:
 
-- **Add a migration that drops the prototype tables; don't wipe the migration history.** Every existing database (dev, test, and production at launch) updates normally, and a clean database runs both migrations and ends up with the same result. The prototype tables on `dev` were checked first: 0 rows.
-- **The database creates the ids.** Neon runs Postgres 18, which has `uuidv7()` built in, so new tables use `@default(dbgenerated("uuidv7()")) @db.Uuid`. Rows inserted by scripts or the queue get ids too, not only those created through Prisma.
-- **Tables arrive with their features.** After this milestone the schema has no tables. Each feature adds its own: the Document table in milestone 6, User and Session in milestone 8, and so on. Checked first: Prisma still generates a working client with no tables.
-- **Kept from the prototype for later milestones:** CV parsing (`services/resume.service.ts`, milestone 6), upload limits (`middleware/upload.ts`, milestone 6), password hashing (`lib/password.ts`, milestone 8), the rate limiter, and the `jsonwebtoken` package and `JWT_SECRET` setting (milestone 8).
+- **The OpenAPI document is built from the same Zod schemas that check requests**, with `zod-openapi` (0.04 MB). Each feature's routes file will describe its paths next to its router, so a route and its docs change together.
+- **The docs page is Swagger UI, served by our own server** (`swagger-ui-express`; about 3.5 MB to install, once). Loading it from a public CDN instead would download about 1.5 MB on most visits and need a looser Content Security Policy. Its install-time analytics (Scarf) are turned off.
+- **CI runs tests on a short-lived Neon branch**, as the plan says: made from `dev`, with a new empty database, deleted at the end of the run and set to expire after 2 hours in case deletion fails. It uses an API key that can only reach this project. CI runs on GitHub's computers, so it uses none of your internet data.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Tests for CV parsing, so its coverage survives the prototype tests being deleted | Done | `test/resume.test.ts` calls the parser directly: name, email and phone from a PDF; the fallbacks when there's no name; a renamed text file; a damaged PDF; a damaged Word file. 5 tests, no database. 21 tests pass in total. |
-| 2. Remove the prototype API: `/interface`, its routes, controllers, schemas, sign-in check and tests | Done | Deleted the auth, jobs and applications routes, controllers and schemas, `middleware/auth.ts`, the `role-matching` placeholder, the old `ok()` response wrapper and `test/api.test.ts`. `/health` now returns `{ "status": "ok" }`. The error tests that borrowed prototype URLs use `/v1` paths or the test's own small app instead. 14 tests pass; the old URLs answer 404. `src/controllers/` is empty until milestone 8. |
-| 3. Remove the prototype tables with a new migration; apply it to the test and dev databases | Done | `prisma/schema.prisma` has no models. Migration `20261227141545_drop_prototype_tables`, written with `prisma migrate diff` from the old and new schema, drops `User`, `Job`, `Application` and the `ApplicationStatus` type. Applied to the test database (by `npm test`) and to `dev` (`npm run db:deploy`), after checking again that `dev` had 0 rows. Both now hold only Prisma's `_prisma_migrations` table. Production is untouched: the migration's header says to check it is still empty before deploying there. |
-| 4. Check migrations and the health check on a clean database | Done | The "done when" test. Created an empty database (`ai_recruiter_clean_test` on `dev`), ran `migrate deploy` (both migrations applied, leaving only `_prisma_migrations`), started the app against it and got `200 {"status":"ok"}` from `/health`, then deleted the database. New `test/health.test.ts` keeps checking `/health` against the test database on every run. 15 tests pass. CI (milestone 5) can repeat the clean-database check on a fresh Neon branch each run. |
-| 5. UUIDv7 ids: the id convention for new tables and a validator for ids in URLs | Done | `schema.prisma` shows the template every table starts from: `id String @id @default(dbgenerated("uuidv7()")) @db.Uuid`, plus `createdAt` and `updatedAt` as `timestamptz`. Checked without a database: Prisma accepts it and writes `"id" UUID NOT NULL DEFAULT uuidv7()`. `schemas/common.schema.ts` has `id` and `idParams`, which refuse anything but a UUIDv7 before any query runs. New `test/ids.test.ts`: the database's ids are UUIDv7s, all different, in creation order; the validator refuses UUIDv4s and junk. 17 tests pass. |
-| 6. Cursor pagination helpers | Done | `lib/pagination.ts`: `pageQuery` (`?limit=` 1 to 100, default 20, and `?cursor=`, a UUIDv7), `pageArgs` (Prisma arguments, newest first) and `toPage` (`{ data, nextCursor }`). It asks for "ids below the cursor" instead of using Prisma's own `cursor` option, which returns nothing when the cursor row has been deleted. New `test/pagination.test.ts` (no database), including paging through 45 rows while the cursor row is deleted: every row once, in order. Breaking the helper on purpose twice made the tests fail both times. 21 tests pass. Its Prisma types are first checked against a real table in milestone 6. |
-| 7. Docs: plan, README | Done | The plan records the id decision (made by the database with Postgres 18's `uuidv7()`), the migration that drops the prototype tables, and the `?limit=` and `?cursor=` rules for lists. Its layer rules no longer make an exception for the prototype, and "From the current code" became "What came from the prototype". The README drops the "Current prototype API" section and explains ids and paging under "API basics"; its status, structure and `/health` lines are up to date. |
-
-All tasks are done. The "done when" test holds: a clean database ran both migrations and `/health` returned `200 {"status":"ok"}` against it (task 4), and `test/health.test.ts` checks `/health` against the test database on every run. 21 tests pass.
-
-**Next:** push this branch and merge it into `master`. Then milestone 5: API documentation from the Zod schemas at `/v1/docs`, and GitHub Actions running type checks, tests and `npm audit` on every pull request.
+| 1. OpenAPI document from the Zod schemas: the shared error format and `/health` | Done | `routes/docs.routes.ts` builds the document (OpenAPI 3.1) once at startup; each feature will add the paths its routes file exports. `lib/openapi.ts` has the shared pieces: the `X-Request-Id` header, `jsonResponse()`, and the common error responses. The `Error` schema lives in `schemas/common.schema.ts`; it lists the codes from `lib/http.ts`, now an array the docs can read. `HttpError` details must now be a list of `{ field, message }`, as the format always promised. The id and `?limit=`/`?cursor=` schemas describe themselves. Every error test now also checks the response against the `Error` schema, which is strict, so an undocumented field fails; the health test checks its body and header against the docs. Breaking the format on purpose twice failed 7 tests each time. New `test/openapi.test.ts`. 24 tests pass; `npm audit` finds nothing. |
+| 2. Serve `/v1/openapi.json` and the docs page at `/v1/docs` | In progress | |
+| 3. Bring back the "test database names end in `_test`" check (lost with the prototype tests), and let `npm test` run without a `.env.test` file, for CI | To do | |
+| 4. GitHub Actions: type check, build, `npm audit`, and the tests on a short-lived Neon branch | To do | |
+| 5. CI access: a Neon API key for this project only, saved in GitHub as a secret | To do | Needs you: GitHub secrets can only be added in the browser here (the GitHub CLI isn't installed). |
+| 6. Open a pull request and see CI pass | To do | The "done when" test. |
+| 7. Docs: plan, README | To do | |
 
 ## Notes for later
 
@@ -39,6 +34,20 @@ All tasks are done. The "done when" test holds: a clean database ran both migrat
 - **npm install scripts:** npm warns that `prisma`, `@prisma/engines` and `esbuild` have install scripts not yet covered by `allowScripts`. Everything works locally because they were installed earlier. Check it on the first clean `npm ci` in CI (milestone 5).
 
 ## Completed milestones
+
+### Milestone 4, fresh schema
+
+Merged into `master` on 27 December 2026. The "done when" test held: a clean database ran both migrations and `/health` returned `200 {"status":"ok"}` against it. 21 tests passed.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Tests for CV parsing | Done | `test/resume.test.ts` calls the parser directly, so its coverage outlived the prototype tests. |
+| 2. Remove the prototype API | Done | `/interface`, its routes, controllers, schemas, sign-in check, `ok()` wrapper and tests are gone. `/health` returns `{ "status": "ok" }`. |
+| 3. Remove the prototype tables | Done | Migration `20261227141545_drop_prototype_tables`, applied to the test and `dev` databases (0 rows checked first). Production untouched. |
+| 4. Clean-database check | Done | Both migrations ran on a new empty database and `/health` passed; `test/health.test.ts` repeats the health check every run. |
+| 5. UUIDv7 ids | Done | Made by the database (`uuidv7()`, Postgres 18); the template is in `schema.prisma`. `schemas/common.schema.ts` refuses ids that aren't UUIDv7s. |
+| 6. Cursor pagination helpers | Done | `lib/pagination.ts`: `?limit=` and `?cursor=` in, `{ data, nextCursor }` out; works when the cursor row was deleted. |
+| 7. Docs | Done | Plan and README describe ids, paging and the removal of the prototype. |
 
 ### Milestone 3, `/v1` routing, error format and logging
 
