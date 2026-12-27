@@ -8,7 +8,7 @@ datasource db {
 }
 
 // The models (tables) of the app. Each feature adds its own as it is built:
-// Document in milestone 6, User and Session in milestone 8, and so on.
+// Document (milestone 6), User and Session (milestone 8), and so on.
 // The prototype's tables were dropped in milestone 4.
 //
 // Every table starts like this:
@@ -23,3 +23,47 @@ datasource db {
 //   by scripts or the queue get one too. UUIDv7s sort by creation time and are safe
 //   to show in URLs. Ids in requests are checked with `id` from src/schemas/common.schema.ts.
 // - Timestamps keep their time zone (timestamptz) and are stored in UTC.
+
+// ---------------------------------------------------------------------------
+// Files (milestone 6). The bytes live in object storage (src/lib/storage.ts);
+// a Document row records one stored file. Create and delete them only through
+// src/services/documents.service.ts, which keeps the row and the file in step.
+
+/// Who a file belongs to. Files are never shared between owners.
+enum DocumentOwner {
+  seeker
+  account
+}
+
+/// Whether the file's text has been read out yet (for search and AI screening).
+enum DocumentStatus {
+  pending
+  processed
+  failed
+}
+
+model Document {
+  id           String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// With ownerId: the seeker or hiring account the file belongs to. No foreign key
+  /// yet: the owner tables arrive in milestones 8 (seekers) and 14 (hiring accounts).
+  ownerType    DocumentOwner
+  ownerId      String         @db.Uuid
+  /// Where the file is in the bucket: docs/YYYY/MM/<random uuid>.<ext>. Never a name.
+  storageKey   String         @unique
+  /// SHA-256 of the file, in lowercase hex. The same file is stored once per owner.
+  sha256       String         @db.Char(64)
+  sizeBytes    Int
+  mimeType     String
+  /// The name it was uploaded with, used only as the name of downloads.
+  originalName String
+  /// Text read out of the file, once status is processed.
+  text         String?
+  status       DocumentStatus @default(pending)
+  /// When the daily clean-up deletes the file (e.g. 6 months after a job closes).
+  deleteAfter  DateTime?      @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@unique([ownerType, ownerId, sha256])
+  @@index([deleteAfter])
+}
