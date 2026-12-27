@@ -1,5 +1,3 @@
-import type { Response } from "express";
-
 /**
  * Stable error codes. The frontend acts on these, never on the message, so a message
  * can be reworded without breaking anything. Add new codes here as features need them.
@@ -51,9 +49,4 @@ export class HttpError extends Error {
       options.code ?? CODE_FOR_STATUS[status] ?? (status >= 500 ? "INTERNAL_ERROR" : "BAD_REQUEST");
     this.details = options.details;
   }
-}
-
-/** The prototype's success envelope: { status_code, status, ...body }. New /v1 endpoints return the resource itself. */
-export function ok(res: Response, body: Record<string, unknown>, status = 200) {
-  res.status(status).json({ status_code: status, status: "success", ...body });
 }

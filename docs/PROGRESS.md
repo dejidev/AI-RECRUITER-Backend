@@ -18,8 +18,8 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Tests for CV parsing, so its coverage survives the prototype tests being deleted | Done | `test/resume.test.ts` calls the parser directly: name, email and phone from a PDF; the fallbacks when there's no name; a renamed text file; a damaged PDF; a damaged Word file. 5 tests, no database. 21 tests pass in total. |
-| 2. Remove the prototype API: `/interface`, its routes, controllers, schemas, sign-in check and tests | In progress | |
-| 3. Remove the prototype tables with a new migration; apply it to the test and dev databases | To do | |
+| 2. Remove the prototype API: `/interface`, its routes, controllers, schemas, sign-in check and tests | Done | Deleted the auth, jobs and applications routes, controllers and schemas, `middleware/auth.ts`, the `role-matching` placeholder, the old `ok()` response wrapper and `test/api.test.ts`. `/health` now returns `{ "status": "ok" }`. The error tests that borrowed prototype URLs use `/v1` paths or the test's own small app instead. 14 tests pass; the old URLs answer 404. `src/controllers/` is empty until milestone 8. |
+| 3. Remove the prototype tables with a new migration; apply it to the test and dev databases | In progress | |
 | 4. Check migrations and the health check on a clean database | To do | |
 | 5. UUIDv7 ids: the id convention for new tables and a validator for ids in URLs | To do | |
 | 6. Cursor pagination helpers | To do | |

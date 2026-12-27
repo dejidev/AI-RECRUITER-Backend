@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import express from "express";
+import { z } from "zod";
 import { app } from "../src/app.js";
 import { env } from "../src/env.js";
 import { HttpError } from "../src/lib/http.js";
@@ -15,6 +16,10 @@ import { requestLogger } from "../src/middleware/request-logger.js";
 /** A tiny app for errors the real routes can't produce on demand. */
 const extra = express();
 extra.use(requestLogger);
+extra.use(express.json());
+extra.post("/validate", (req) => {
+  z.object({ email: z.email("Please enter a valid email"), age: z.number().optional() }).parse(req.body);
+});
 extra.get("/crash", () => {
   throw new Error("could not connect to postgres://admin:secret@db");
 });
@@ -68,30 +73,24 @@ test("every response has a request id, and a safe incoming one is reused", async
   assert.match(unsafe.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
 });
 
+// The body is read before routing, so any path shows these two.
 test("malformed JSON is 400 INVALID_JSON", async () => {
-  const res = await call(api, "/interface/auth/email/sign-in", postJson("{oops"));
-  assertError(res, 400, "INVALID_JSON");
+  assertError(await call(api, "/v1/anything", postJson("{oops")), 400, "INVALID_JSON");
 });
 
 test("a body over 200 KB is 413 PAYLOAD_TOO_LARGE", async () => {
   const big = JSON.stringify({ text: "a".repeat(300_000) });
-  assertError(await call(api, "/interface/auth/email/sign-in", postJson(big)), 413, "PAYLOAD_TOO_LARGE");
+  assertError(await call(api, "/v1/anything", postJson(big)), 413, "PAYLOAD_TOO_LARGE");
 });
 
 test("invalid fields are 400 VALIDATION_FAILED, each listed in details", async () => {
-  const body = JSON.stringify({ email: "not-an-email", password: "Passw0rd!" });
-  const error = assertError(
-    await call(api, "/interface/auth/email/sign-up", postJson(body)),
-    400,
-    "VALIDATION_FAILED",
+  const body = JSON.stringify({ email: "not-an-email", age: "forty" });
+  const error = assertError(await call(extraApp, "/validate", postJson(body)), 400, "VALIDATION_FAILED");
+  assert.deepEqual(
+    error.details.map((d: { field: string }) => d.field),
+    ["email", "age"],
   );
-  assert.deepEqual(error.details, [{ field: "email", message: "Please enter a valid email" }]);
-});
-
-test("a missing or invalid sign-in is 401 UNAUTHENTICATED", async () => {
-  assertError(await call(api, "/interface/job"), 401, "UNAUTHENTICATED");
-  const junk = await call(api, "/interface/job", { headers: { Authorization: "junk" } });
-  assertError(junk, 401, "UNAUTHENTICATED");
+  assert.equal(error.details[0].message, "Please enter a valid email");
 });
 
 test("a code and details named by the thrower pass through unchanged", async () => {
