@@ -2,30 +2,28 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 3, `/v1` routing, error format and logging
+## Current: milestone 4, fresh schema
 
-Branch: `milestone-3-v1-errors-logging`, from `master`.
+Branch: `milestone-4-fresh-schema`, from `master`.
 
-**Done when:** tests cover the new error shape and status codes.
+**Done when:** migrations run on a clean database and the health check passes.
 
 Decisions for this milestone:
 
-- The prototype stays at `/interface` until milestone 4 deletes it. `/v1` starts empty; new features mount there from milestone 8.
-- The new error format applies to every route, prototype included, so there is one error handler. The prototype's success responses keep their old shape until they are deleted.
-- Every response carries an `X-Request-Id` header. Error bodies repeat it as `requestId`, so a user can quote it when reporting a problem.
+- **Add a migration that drops the prototype tables; don't wipe the migration history.** Every existing database (dev, test, and production at launch) updates normally, and a clean database runs both migrations and ends up with the same result. The prototype tables on `dev` were checked first: 0 rows.
+- **The database creates the ids.** Neon runs Postgres 18, which has `uuidv7()` built in, so new tables use `@default(dbgenerated("uuidv7()")) @db.Uuid`. Rows inserted by scripts or the queue get ids too, not only those created through Prisma.
+- **Tables arrive with their features.** After this milestone the schema has no tables. Each feature adds its own: the Document table in milestone 6, User and Session in milestone 8, and so on. Checked first: Prisma still generates a working client with no tables.
+- **Kept from the prototype for later milestones:** CV parsing (`services/resume.service.ts`, milestone 6), upload limits (`middleware/upload.ts`, milestone 6), password hashing (`lib/password.ts`, milestone 8), the rate limiter, and the `jsonwebtoken` package and `JWT_SECRET` setting (milestone 8).
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. `/v1` router | Done | `routes/index.ts` holds `v1Router`, mounted at `/v1` in `app.ts`. Empty for now, so every `/v1` path answers 404. The prototype router is renamed `prototype`, with a note not to add to it. |
-| 2. Logger: `pino`, `LOG_LEVEL` and `LOG_FORMAT` settings, no more `console` calls in the server | Done | `lib/logger.ts`. JSON lines by default (for hosting), readable coloured lines with `LOG_FORMAT=pretty` (local). Passwords, tokens and auth headers are redacted. `.env.test` sets `LOG_LEVEL=silent`. The one `console` call left is in `env.ts`, which reports bad settings before the logger can exist. Installed `pino`, `pino-http` (used in task 3) and `pino-pretty` (dev only): about 2 MB, 0 vulnerabilities. |
-| 3. Request logging and request IDs | Done | `middleware/request-logger.ts` (`pino-http`), first in `app.ts`. One line per request: method, path, status, time; 4xx at `warn`, 5xx at `error` with the stack. Every response gets an `X-Request-Id`; a client's own id is reused only if it is short and plain. Bodies, headers and query strings are never logged, and `/health` isn't logged at all. Checked by hand: ids, levels, the crash stack, and no secrets in the output. |
-| 4. New error format: error codes, one error handler, rate limits through it | Done | Errors are `{ error: { code, message, details, requestId } }`. `lib/http.ts` lists the stable codes; `HttpError` picks one from the status when the thrower doesn't name one, so the prototype's `throw` lines are unchanged. The handler maps validation errors (`VALIDATION_FAILED`, with each field in `details`), malformed JSON (`INVALID_JSON`), oversized bodies (`PAYLOAD_TOO_LARGE`), upload errors (`FILE_TOO_LARGE`, `INVALID_UPLOAD`) and everything unexpected (`INTERNAL_ERROR`, details never sent). Rate limits go through the same handler (`RATE_LIMITED`). One test assertion changed to read the new shape. |
-| 5. Tests for the error shape and status codes | Done | New `test/errors.test.ts` (10 tests, under a second, no database): the shape, the request id, and every code from `NOT_FOUND` to `INTERNAL_ERROR` and `RATE_LIMITED`. `test/api.test.ts` now checks the code next to each status, such as `[410, "GONE"]`. `npm test` runs every `test/**/*.test.ts` file: 16 tests pass. Checked that the tests catch real mistakes by breaking the handler on purpose twice (no `requestId`; leaking the real error): both were caught. |
-| 6. Docs: plan conventions, README, env examples | Done | The plan's API conventions describe `requestId` and where the codes live, and its security section covers what logs may contain. The README has a new "API basics" section (`/v1`, `X-Request-Id`, the error shape with an example), the logging settings and the updated structure. The env examples were updated in task 2. |
-
-All tasks are done. The "done when" test holds: `test/errors.test.ts` covers the error shape and every status code the API uses, and `test/api.test.ts` checks the code next to each status. 16 tests pass.
-
-**Next:** push this branch and merge it into `master`. Then milestone 4: a fresh database schema, removing the prototype API and its tables, UUIDv7 ids and cursor pagination helpers.
+| 1. Tests for CV parsing, so its coverage survives the prototype tests being deleted | Done | `test/resume.test.ts` calls the parser directly: name, email and phone from a PDF; the fallbacks when there's no name; a renamed text file; a damaged PDF; a damaged Word file. 5 tests, no database. 21 tests pass in total. |
+| 2. Remove the prototype API: `/interface`, its routes, controllers, schemas, sign-in check and tests | In progress | |
+| 3. Remove the prototype tables with a new migration; apply it to the test and dev databases | To do | |
+| 4. Check migrations and the health check on a clean database | To do | |
+| 5. UUIDv7 ids: the id convention for new tables and a validator for ids in URLs | To do | |
+| 6. Cursor pagination helpers | To do | |
+| 7. Docs: plan, README | To do | |
 
 ## Notes for later
 
@@ -37,6 +35,19 @@ All tasks are done. The "done when" test holds: `test/errors.test.ts` covers the
 - **npm install scripts:** npm warns that `prisma`, `@prisma/engines` and `esbuild` have install scripts not yet covered by `allowScripts`. Everything works locally because they were installed earlier. Check it on the first clean `npm ci` in CI (milestone 5).
 
 ## Completed milestones
+
+### Milestone 3, `/v1` routing, error format and logging
+
+Merged into `master` on 27 December 2026. The "done when" test held: `test/errors.test.ts` covered the error shape and every status code, and 16 tests passed.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. `/v1` router | Done | `routes/index.ts` holds `v1Router`, mounted at `/v1`. Empty until milestone 8. |
+| 2. Logger | Done | `lib/logger.ts` (`pino`): JSON lines by default, readable lines with `LOG_FORMAT=pretty`. Passwords, tokens and auth headers are redacted. Tests use `LOG_LEVEL=silent`. `env.ts` keeps one `console` call, because it runs before the logger can exist. |
+| 3. Request logging and request IDs | Done | `middleware/request-logger.ts` (`pino-http`): one line per request, 4xx at `warn`, 5xx at `error` with the stack. Every response has an `X-Request-Id`. Bodies, headers and query strings are never logged; `/health` isn't logged. |
+| 4. New error format | Done | `{ error: { code, message, details, requestId } }`. Codes are listed in `lib/http.ts`; `HttpError` picks one from the status when none is named. Validation, malformed JSON, oversized bodies, upload errors, rate limits and crashes all go through one handler. |
+| 5. Tests for the error shape and status codes | Done | `test/errors.test.ts` (no database). `npm test` runs every `test/**/*.test.ts` file. Breaking the handler on purpose twice made the tests fail both times. |
+| 6. Docs | Done | README "API basics" section; plan conventions and security notes. |
 
 ### Milestone 2, MVC folder structure
 
