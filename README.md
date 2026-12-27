@@ -27,7 +27,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 2 (milestone 1 waiting to be merged) |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestone 3 (milestones 1 and 2 done) |
 | 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
@@ -48,6 +48,7 @@ Already done: the database runs on Neon Postgres, with the app using the pooled 
 | Runtime | Node 22.12+, TypeScript, Express 5 |
 | Database | PostgreSQL on [Neon](https://neon.com), Prisma 7 with the `pg` driver |
 | Validation | Zod |
+| Logging | pino: JSON lines by default, readable lines with `LOG_FORMAT=pretty` |
 | Chosen, not built yet | pg-boss (job queue), Cloudflare R2 (file storage), Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Sentry (error tracking), Render (hosting) |
 
 These were confirmed on 22 December 2026; see "Confirmed decisions" in the technical plan.
@@ -74,6 +75,7 @@ Then fill in `.env`:
 
 - **Database:** run `neon checkout dev`. It writes `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used by migrations) for the `dev` branch.
 - **`JWT_SECRET`:** at least 32 random characters. The example file shows a command that generates one.
+- **Logs:** the example file sets `LOG_FORMAT=pretty`, which prints short, readable lines. Leave it out on the server, where JSON lines are easier to search.
 
 Never commit `.env`. It's already in `.gitignore`.
 
@@ -120,12 +122,12 @@ The code follows MVC, with one folder per layer:
 src/
   app.ts, server.ts   Express setup and startup
   env.ts              environment validation
-  routes/             which URL goes to which controller, with its middleware
+  routes/             which URL goes to which controller; index.ts holds the /v1 API
   controllers/        handle each request and send the JSON response
   services/           business rules (today: CV file-type check and text extraction)
   schemas/            request validation (Zod)
-  middleware/         sign-in check, errors, rate limits, uploads
-  lib/                shared helpers: database client, error responses, password hashing
+  middleware/         request logging, sign-in check, errors, rate limits, uploads
+  lib/                shared helpers: database client, logger, error codes, password hashing
 prisma/
   schema.prisma       the models: every table and relation
   migrations/
@@ -140,9 +142,28 @@ A request travels: route → middleware → controller → service → database,
 
 The other features in the plan (accounts, seekers, pipeline, ai, interviews, billing, notifications, admin) add their files as their milestones arrive, along with a `queue/` folder and a separate worker process for background jobs. See "Code structure" in the technical plan for the rules each layer follows.
 
+## API basics
+
+- **New endpoints live under `/v1`.** It is empty until the first features arrive in milestone 8, so every `/v1` path answers 404 for now. `GET /health` stays at the root for the host's checks.
+- **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.
+- **Every error has the same shape**, whatever went wrong:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "email: Please enter a valid email",
+    "details": [{ "field": "email", "message": "Please enter a valid email" }],
+    "requestId": "73474318-9b36-46ef-8876-aff44b369886"
+  }
+}
+```
+
+The frontend should act on `code`, which never changes, and can show `message` to people. `details` appears only when there is something to list. The codes are in [src/lib/http.ts](src/lib/http.ts), and the conventions are under "API design" in the technical plan.
+
 ## Current prototype API
 
-These endpoints exist today. They are removed in milestone 4 and replaced, milestone by milestone, by the `/v1` API in the technical plan, so don't build new features on them.
+These endpoints exist today. They are removed in milestone 4 and replaced, milestone by milestone, by the `/v1` API in the technical plan, so don't build new features on them. Their errors already use the format above; their successful responses still use the old `{ status_code, status, ... }` wrapper.
 
 All paths start with `/interface`, and signed-in requests send the sign-in token in the `Authorization` header.
 

@@ -139,7 +139,7 @@ About 40 tables in eight groups. Every id is a UUIDv7: one id per record, sortab
 
 - Every path starts with `/v1`; a breaking change becomes `/v2`.
 - Successful responses return the resource itself. Lists return `{ data, nextCursor }` with cursor pagination, which stays fast on large tables.
-- Errors return `{ error: { code, message, details } }` with a stable `code` such as `JOB_CLOSED` or `NO_CREDITS`, so the frontend doesn't have to read messages.
+- Errors return `{ error: { code, message, details, requestId } }`. The `code` is stable, such as `NOT_FOUND`, `VALIDATION_FAILED` or `JOB_CLOSED`, so the frontend never has to read messages. `details` lists the invalid fields when there are any. `requestId` matches the response's `X-Request-Id` header, so a user can quote it when reporting a problem. The codes are listed in `src/lib/http.ts` (built in milestone 3).
 - Uploads go straight to the API (5 MB limit), which validates them before storing.
 - Paystack webhooks verify the signature header before anything else.
 - Docs served at `/v1/docs`, and the raw spec at `/v1/openapi.json`.
@@ -455,6 +455,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 - Authenticator secrets and other sensitive fields are encrypted with a key held in settings.
 - Every query in hiring routes filters by the account id from the checked membership, never from the request body.
 - Uploaded files are checked by their content, not their name, and never served inline.
+- Logs never contain request bodies, headers or query strings, and passwords and tokens are redacted, so secrets and personal data stay out of them. Unexpected errors are logged with their stack, but the client only ever sees "Something went wrong" and the request id.
 - Scam phrase check on every job before it's published or sent to review.
 - Dependencies checked with `npm audit` in CI. The 4 high-severity warnings found during the Neon setup are fixed in milestone 1.
 
