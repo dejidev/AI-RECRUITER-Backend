@@ -10,12 +10,20 @@ export const email = z
   .pipe(z.email("must be a valid email address").max(254, "must be 254 characters or fewer"))
   .meta({ format: "email", maxLength: 254, example: "ada@example.com" });
 
-/** A new password. Length is what counts, so no mix of symbols and digits is required. */
+/**
+ * A new password. Length is what counts, so no mix of symbols and digits is required. The
+ * other rules need the email or a lookup, so services/passwords.service.ts checks them.
+ */
 export const newPassword = z
   .string()
   .min(10, "must be at least 10 characters")
   .max(128, "must be 128 characters or fewer")
-  .meta({ format: "password", example: "correct horse battery" });
+  .meta({
+    format: "password",
+    example: "correct horse battery",
+    description:
+      "10 to 128 characters. Refused if it has appeared in a data breach (checked with Have I Been Pwned, which never sees the password) or contains the part of the email before the @.",
+  });
 
 export const signUpBody = z.strictObject({ name, email, password: newPassword });
 

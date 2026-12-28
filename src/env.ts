@@ -44,6 +44,14 @@ const schema = z.object({
     .default("https://api.resend.com")
     .transform((s) => s.replace(/\/+$/, "")),
 
+  // New passwords are checked against Have I Been Pwned's list of breached passwords. "off"
+  // is for tests, which replace the service with a local one where they need it.
+  BREACH_CHECK: z.enum(["on", "off"]).default("on"),
+  PWNED_PASSWORDS_URL: z
+    .url()
+    .default("https://api.pwnedpasswords.com")
+    .transform((s) => s.replace(/\/+$/, "")),
+
   // Error alerts. Sentry is off unless a DSN is set (Sentry > Project settings > Client Keys).
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().min(1).default("development"),

@@ -19,7 +19,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Password rules: the breach check and the email's name, on sign-up | To do | |
+| 1. Password rules: the breach check and the email's name, on sign-up | Done | `lib/breach-check.ts` calls Have I Been Pwned with `fetch`; `services/passwords.service.ts` holds the rules, for reset and change to reuse. Sign-up checks them before anything else, so the answer is the same whether or not the email has an account. `test/passwords.test.ts` replaces Have I Been Pwned with a server on this machine. |
 | 2. Turnstile on sign-up | To do | |
 | 3. Forgot and reset password, with the confirmation email | To do | |
 | 4. Change password | To do | |

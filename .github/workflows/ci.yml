@@ -110,6 +110,7 @@ jobs:
           LOG_LEVEL: silent
           STORAGE_DRIVER: memory
           EMAIL_DRIVER: memory
+          BREACH_CHECK: "off"
 
       - name: Delete the Neon branch
         if: always()

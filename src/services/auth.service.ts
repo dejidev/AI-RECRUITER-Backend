@@ -5,6 +5,7 @@ import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { sendJobOnce } from "../lib/queue.js";
 import { useEmailToken } from "./email-tokens.service.js";
+import { checkNewPassword } from "./passwords.service.js";
 import { reportError } from "../lib/sentry.js";
 import {
   type AccessClaims,
@@ -47,6 +48,8 @@ export const SIGN_UP_NOTICE_EVERY_SECONDS = 60 * 60;
  * caller gives the same answer, so nobody can use sign-up to find out who has an account.
  */
 export async function signUp(input: { name: string; email: string; password: string }): Promise<void> {
+  // The same check whether or not the address has an account, so it reveals nothing.
+  await checkNewPassword(input.password, input.email);
   // Hashing comes first in both cases, so both take as long.
   const passwordHash = await hashPassword(input.password);
   let created: { id: string } | null = null;
