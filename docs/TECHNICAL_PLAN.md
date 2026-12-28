@@ -30,7 +30,7 @@ Everything new has a free tier big enough for development and the first users.
 | CAPTCHA | Cloudflare Turnstile | Free, and less annoying than image puzzles. |
 | Two-step verification | `otplib` (authenticator app codes) | Required for staff. |
 | API docs | OpenAPI generated from the Zod schemas | Docs never drift from the code; the frontend can generate its client from them. |
-| Logs and errors | `pino` logs and Sentry | Structured logs, and alerts when something breaks. |
+| Logs and errors | `pino` logs and Sentry (`@sentry/node`) | Structured logs, and alerts when something breaks. Sentry is off unless `SENTRY_DSN` is set, and is told to collect no personal data. |
 | Hosting | Render: one web service and one background worker | Simple, and the old backend already ran there. Railway or Fly.io are alternatives. |
 
 ## Code structure
@@ -437,7 +437,12 @@ Runs in the worker, never during a request. Each screening uses one credit, and 
 
 ## Background work
 
-The worker is a second process from the same codebase. It connects with Neon's direct URL, because the queue needs features the connection pooler doesn't support.
+The worker is a second process from the same codebase (`src/worker.ts`, `npm run worker`). It connects with Neon's direct URL (`DATABASE_URL_UNPOOLED`), because the queue needs features the connection pooler doesn't support. The queue is pg-boss, in its own `pgboss` schema, which it creates and upgrades itself, outside Prisma's migrations.
+
+- Every job is listed in `src/queue/jobs.ts` with the type of its data and its retry settings, and handled in `src/queue/handlers.ts`. Services queue jobs with `sendJob(name, data)`. Job data stays in the database for a while, so it carries ids, not personal data.
+- Each attempt is logged. A failed job is retried as its settings say; only the last attempt's failure goes to Sentry, so a job that succeeds on a retry raises no alert.
+- On a stop signal (a deploy, for example), the worker lets running jobs finish for up to 30 seconds before exiting.
+- `system.ping` is a test job: it shows the worker is running jobs.
 
 | Task | When | Notes |
 | --- | --- | --- |
@@ -458,7 +463,8 @@ The worker is a second process from the same codebase. It connects with Neon's d
 - Authenticator secrets and other sensitive fields are encrypted with a key held in settings.
 - Every query in hiring routes filters by the account id from the checked membership, never from the request body.
 - Uploaded files are checked by their content, not their name, and never served inline.
-- Logs never contain request bodies, headers or query strings, and passwords and tokens are redacted, so secrets and personal data stay out of them. Unexpected errors are logged with their stack, but the client only ever sees "Something went wrong" and the request id.
+- Logs never contain request bodies, headers or query strings, and passwords and tokens are redacted, so secrets and personal data stay out of them. Sentry reports follow the same rule: Sentry 11 collects headers, cookies, bodies, query strings, user details, local variables, database values, job data and AI prompts by default, and all of that is turned off in `src/lib/sentry.ts`.
+- Database calls have time limits (60 seconds to connect, 30 per query, in `src/lib/db.ts`), so an outage gives errors instead of requests that hang. The app keeps them, because Neon's connection pooler ignores the database's own `statement_timeout` setting. Unexpected errors are logged with their stack, but the client only ever sees "Something went wrong" and the request id.
 - Scam phrase check on every job before it's published or sent to review.
 - Dependencies checked with `npm audit` in CI. The 4 high-severity warnings found during the Neon setup are fixed in milestone 1.
 
@@ -475,7 +481,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 ### Environments
 
 - **Local:** the Neon `dev` branch with its `documents` bucket, email to a test inbox. `npm run check:storage` checks the storage keys.
-- **Production:** Render web service and worker, the Neon `production` branch with its own `documents` bucket.
+- **Production:** Render web service (`npm start`) and worker (`npm run worker`), the Neon `production` branch with its own `documents` bucket. Both need `DATABASE_URL_UNPOOLED`, and `SENTRY_DSN` for alerts.
 - Migrations run with Neon's direct URL as a release step before the new version starts.
 - Neon's point-in-time restore covers database mistakes; deleted CV files are not recoverable by design.
 
@@ -606,5 +612,7 @@ Confirmed on 22 December 2026.
 | Removing the prototype tables | A migration drops them; the migration history is kept, so every database updates the normal way (27 December 2026) | |
 | API docs page | Swagger UI served from our own server (27 December 2026) | Scalar or Redoc loaded from a CDN: no install, but downloads on most visits and needs a looser Content Security Policy |
 | CI database | A short-lived Neon branch per run, with an empty database (27 December 2026) | A Postgres container in GitHub Actions: no API key needed, but not the same service as production |
+| Error alerts | The official `@sentry/node` package, with personal data collection turned off (28 December 2026) | Sending errors to Sentry's HTTP API from our own small sender, if the package's 60 MB becomes a problem |
+| Merging | Each branch is merged into `master` once CI passes on it; pull requests are optional (28 December 2026) | |
 
 Progress, milestone by milestone, is tracked in [PROGRESS.md](PROGRESS.md).

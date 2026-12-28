@@ -29,8 +29,8 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
-| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | In progress: milestones 1 to 6 done, 7 next |
-| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Planned |
+| 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | Done |
+| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | Next: milestone 8 |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
 | 5. Job seekers: profiles, resumes, applying | 21–22 | Planned |
@@ -41,7 +41,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | 10. Admin: staff tools, moderation, merges | 35–37 | Planned |
 | 11. Launch: hardening and production deploy | 38–40 | Planned |
 
-Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, CI on every pull request, and file storage: the first table (`Document`, one row per stored file), uploads to Neon Object Storage, each file stored once per owner, and 5-minute download links. There are no feature endpoints yet: the first, sign-up and sign-in, arrive in milestone 8.
+Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, CI on every push, file storage (the first table, `Document`; uploads to Neon Object Storage, each file stored once per owner; 5-minute download links), time limits on database calls, error alerts with Sentry, and a job queue with a background worker. There are no feature endpoints yet: the first, sign-up and sign-in, arrive in milestone 8.
 
 ## Tech stack
 
@@ -52,7 +52,9 @@ Already done: the database on Neon Postgres (pooled connection for the app, dire
 | Validation | Zod |
 | Logging | pino: JSON lines by default, readable lines with `LOG_FORMAT=pretty` |
 | File storage | [Neon Object Storage](https://neon.com/docs/storage/overview) through its S3 API, requests signed with `aws4fetch` |
-| Chosen, not built yet | pg-boss (job queue), Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Sentry (error tracking), Render (hosting) |
+| Job queue | [pg-boss](https://github.com/timgit/pg-boss) on the same Postgres, run by a separate worker process |
+| Error alerts | Sentry (`@sentry/node`), off unless `SENTRY_DSN` is set; no personal data is sent |
+| Chosen, not built yet | Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Render (hosting) |
 
 These were confirmed on 22 December 2026; see "Confirmed decisions" in the technical plan.
 
@@ -91,6 +93,7 @@ Never commit `.env`. It's already in `.gitignore`.
 npx prisma generate      # builds the database client
 npm run db:deploy        # applies migrations
 npm run dev              # http://localhost:8080, restarts on changes
+npm run dev:worker       # optional, in a second terminal: runs background jobs
 ```
 
 `GET /health` returns `{"status":"ok"}` when the server and database are working. The API docs are at http://localhost:8080/v1/docs/.
@@ -113,7 +116,9 @@ On GitHub, CI runs the same tests on every push to any branch, and on pull reque
 | --- | --- |
 | `npm run dev` | Start the API and restart on file changes |
 | `npm run build` | Empty `dist/`, generate the Prisma client and compile TypeScript into `dist/` |
-| `npm start` | Run the compiled build |
+| `npm run dev:worker` | Start the background worker and restart on file changes |
+| `npm start` | Run the compiled API |
+| `npm run worker` | Run the compiled background worker |
 | `npm run typecheck` | Type-check without building |
 | `npm test` | Check the database is a test one, apply migrations, then run every test (see step 4) |
 | `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma`, then run `npx prisma generate` |
@@ -128,6 +133,8 @@ The code follows MVC, with one folder per layer:
 ```
 src/
   app.ts, server.ts   Express setup and startup
+  worker.ts           the background worker: runs queued jobs
+  instrument.ts       loaded first (node --import): starts Sentry when SENTRY_DSN is set
   env.ts              environment validation
   routes/             which URL goes to which controller, and each route's API docs;
                       index.ts holds the /v1 API, docs.routes.ts the OpenAPI document
@@ -135,8 +142,10 @@ src/
   services/           business rules (today: stored files, and CV text extraction)
   schemas/            request validation (Zod); common.schema.ts checks ids
   middleware/         request logging, errors, rate limits, uploads
+  queue/              background jobs: jobs.ts lists them, handlers.ts does them
   lib/                shared helpers: database client, logger, error codes, pagination,
-                      OpenAPI building blocks, password hashing, file types, file storage
+                      OpenAPI building blocks, password hashing, file types, file storage,
+                      job queue, Sentry
 prisma/
   schema.prisma       the models: every table and relation, and the template for new ones
   migrations/
@@ -151,7 +160,7 @@ Each feature has one file per layer, named after it. Jobs, for example, will be 
 
 A request travels: route → middleware → controller → service → database, and the controller sends back the result. In an API, the "view" of MVC is that JSON response; the screens are the separate frontend.
 
-The other features in the plan (accounts, seekers, pipeline, ai, interviews, billing, notifications, admin) add their files as their milestones arrive, along with a `queue/` folder and a separate worker process for background jobs. See "Code structure" in the technical plan for the rules each layer follows.
+The other features in the plan (accounts, seekers, pipeline, ai, interviews, billing, notifications, admin) add their files as their milestones arrive, including their background jobs in `queue/`. See "Code structure" in the technical plan for the rules each layer follows.
 
 ## API basics
 
