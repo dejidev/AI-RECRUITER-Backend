@@ -1,5 +1,7 @@
 import type { Request, RequestHandler, Response } from "express";
+import { HttpError } from "../lib/http.js";
 import { ACCESS_TOKEN_SECONDS, SESSION_DAYS } from "../lib/tokens.js";
+import { authOf } from "../middleware/auth.js";
 import { SIGN_UP_MESSAGE, signInBody, signUpBody } from "../schemas/auth.schema.js";
 import { meView } from "../schemas/me.schema.js";
 import * as authService from "../services/auth.service.js";
@@ -15,6 +17,24 @@ const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict", path: 
 
 function setRefreshCookie(res: Response, token: string) {
   res.cookie(REFRESH_COOKIE, token, { ...cookieOptions, maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
+}
+
+function clearRefreshCookie(res: Response) {
+  res.clearCookie(REFRESH_COOKIE, cookieOptions);
+}
+
+/** The refresh cookie's value, if the request has one. */
+function refreshCookieOf(req: Request): string | undefined {
+  for (const part of (req.get("cookie") ?? "").split(";")) {
+    const [name, ...value] = part.trim().split("=");
+    if (name !== REFRESH_COOKIE) continue;
+    try {
+      return decodeURIComponent(value.join("="));
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** What the session records about the device. Capped to the database's limit. */
@@ -41,4 +61,24 @@ export const signIn: RequestHandler = async (req, res) => {
   const result = await authService.signIn(signInBody.parse(req.body), device(req));
   setRefreshCookie(res, result.refreshToken);
   res.json({ ...accessToken(result.accessToken), user: meView(result.user) });
+};
+
+export const refresh: RequestHandler = async (req, res) => {
+  const token = refreshCookieOf(req);
+  try {
+    if (!token) throw new HttpError(401, "Your session has ended. Please sign in again");
+    const result = await authService.refresh(token);
+    setRefreshCookie(res, result.refreshToken);
+    res.json(accessToken(result.accessToken));
+  } catch (err) {
+    // A refused token is no use to keep.
+    if (err instanceof HttpError && (err.status === 401 || err.status === 403)) clearRefreshCookie(res);
+    throw err;
+  }
+};
+
+export const signOut: RequestHandler = async (req, res) => {
+  await authService.signOut(authOf(req).sessionId);
+  clearRefreshCookie(res);
+  res.status(204).end();
 };

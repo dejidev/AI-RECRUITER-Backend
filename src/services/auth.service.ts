@@ -1,8 +1,17 @@
 import { Prisma, type User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
+import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
-import { type AccessClaims, makeRefreshToken, newTokenSecret, SESSION_DAYS, signAccessToken } from "../lib/tokens.js";
+import {
+  type AccessClaims,
+  makeRefreshToken,
+  newTokenSecret,
+  readRefreshToken,
+  refreshTokenIsGenuine,
+  SESSION_DAYS,
+  signAccessToken,
+} from "../lib/tokens.js";
 
 /** What a sign-in records about the device, for the device list. */
 export interface Device {
@@ -10,10 +19,13 @@ export interface Device {
   ipAddress: string | null;
 }
 
-export interface SignedIn {
-  user: User;
+export interface Tokens {
   accessToken: string;
   refreshToken: string;
+}
+
+export interface SignedIn extends Tokens {
+  user: User;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -82,9 +94,76 @@ async function startSession(user: User, device: Device): Promise<SignedIn> {
   const session = await db.session.create({
     data: { userId: user.id, tokenSecret, expiresAt: sessionExpiry(), ...device },
   });
+  return { user, ...tokensFor(user, session.id, session.generation, tokenSecret) };
+}
+
+function tokensFor(user: User, sessionId: string, generation: number, tokenSecret: Uint8Array): Tokens {
   return {
-    user,
-    accessToken: signAccessToken({ userId: user.id, sessionId: session.id, staff: user.kind === "staff" }),
-    refreshToken: makeRefreshToken(session.id, session.generation, tokenSecret),
+    accessToken: signAccessToken({ userId: user.id, sessionId, staff: user.kind === "staff" }),
+    refreshToken: makeRefreshToken(sessionId, generation, tokenSecret),
   };
+}
+
+/**
+ * How long the previous refresh token still works after a refresh. Two tabs can refresh
+ * with the same token at the same moment; the slower one gets the new token too, instead
+ * of being taken for a thief.
+ */
+export const REFRESH_GRACE_MS = 10_000;
+
+const signInAgain = () => new HttpError(401, "Your session has ended. Please sign in again");
+
+/**
+ * Swaps a refresh token for a new one and a new access token, and keeps the session
+ * going for another 30 days. An older token of the session coming back means someone
+ * has a copy of it, so every session of that user is ended.
+ */
+export async function refresh(token: string): Promise<Tokens> {
+  const presented = readRefreshToken(token);
+  if (!presented) throw signInAgain();
+  const session = await db.session.findUnique({ where: { id: presented.sessionId }, include: { user: true } });
+  // Not made by this server for this session: junk, or a session that is gone. Not
+  // evidence of theft, so nothing else changes.
+  if (!session || !refreshTokenIsGenuine(presented, session.tokenSecret)) throw signInAgain();
+
+  const now = new Date();
+  if (session.expiresAt <= now) {
+    await db.session.deleteMany({ where: { id: session.id } });
+    throw signInAgain();
+  }
+  if (session.user.status !== "active") {
+    throw new HttpError(403, `This account is ${session.user.status}`, { code: "ACCOUNT_DISABLED" });
+  }
+
+  if (presented.generation === session.generation) {
+    const next = session.generation + 1;
+    // Only if no other refresh moved the session on since it was read.
+    const { count } = await db.session.updateMany({
+      where: { id: session.id, generation: session.generation },
+      data: { generation: next, refreshedAt: now, expiresAt: sessionExpiry(now) },
+    });
+    if (count === 1) return tokensFor(session.user, session.id, next, session.tokenSecret);
+    // Another refresh with this token just won; this one is now the slower tab.
+    return refresh(token);
+  }
+
+  const justReplaced =
+    presented.generation === session.generation - 1 && now.getTime() - session.refreshedAt.getTime() < REFRESH_GRACE_MS;
+  if (justReplaced) return tokensFor(session.user, session.id, session.generation, session.tokenSecret);
+
+  if (presented.generation < session.generation) {
+    await db.session.deleteMany({ where: { userId: session.userId } });
+    logger.warn(
+      { userId: session.userId, sessionId: session.id },
+      "An old refresh token was used again, so it was copied; every session of the user was ended",
+    );
+    throw signInAgain();
+  }
+  // A generation the session hasn't reached: impossible without the server's key.
+  throw signInAgain();
+}
+
+/** Ends one session. Its access tokens stop working at once (see userForSession). */
+export async function signOut(sessionId: string): Promise<void> {
+  await db.session.deleteMany({ where: { id: sessionId } });
 }

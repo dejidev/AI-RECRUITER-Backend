@@ -16,7 +16,10 @@ const description = `Backend for AI Recruiter.
 - **Ids** are UUIDv7s. Anything else in an id's place is refused with \`VALIDATION_FAILED\`.
 - **Lists** return \`{ "data": [...], "nextCursor": "..." }\`, newest first. Pass
   \`?cursor=<nextCursor>\` for the next page, and \`?limit=\` for the page size (default
-  ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}). \`nextCursor\` is \`null\` on the last page.`;
+  ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}). \`nextCursor\` is \`null\` on the last page.
+- **Signing in** returns an access token: send it as \`Authorization: Bearer <token>\`. It lasts
+  15 minutes; \`POST /v1/auth/refresh\` gets a new one with the refresh token cookie. Call the
+  API with \`credentials: "include"\` so browsers keep and send that cookie.`;
 
 /** What GET /health returns. The route itself is in app.ts. */
 export const healthBody = z.object({ status: z.literal("ok") });
@@ -55,6 +58,12 @@ export const openApiDocument = createDocument({
         scheme: "bearer",
         bearerFormat: "JWT",
         description: "The access token from sign-in or refresh. It lasts 15 minutes.",
+      },
+      refreshCookie: {
+        type: "apiKey",
+        in: "cookie",
+        name: "refresh_token",
+        description: "The refresh token cookie that sign-in sets. Browsers send it only to `POST /v1/auth/refresh`.",
       },
     },
   },
