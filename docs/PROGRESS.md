@@ -2,39 +2,34 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 8, sign-up and sign-in
+## Current: milestone 9, email sending and verification
 
-Branch: `milestone-8-sign-in`, from `master`.
+Branch: `milestone-9-email`, from `master`.
 
-**Done when:** refresh-token rotation and reuse detection are tested.
+**Done when:** verification works end to end with a fake email provider.
 
 Decisions for this milestone:
 
-- **Sign-up doesn't sign you in.** It gives the same answer whether the email is new or already has an account, as the security rules require, so it can't return tokens; the app signs in next. Emailing the owner of a used address comes with email sending in milestone 9.
-- **Signing in before the email is verified is allowed for now.** Verification arrives in milestone 9, which decides what an unverified account can't do.
-- **Refresh tokens are worked out, not stored.** Each one is computed from the session id, a counter that goes up at every refresh, a random value kept with the session, and a key derived from `JWT_SECRET`. The database never holds a usable token, as planned, and the server can still recognise an old token, so a reused one is caught however old it is, without keeping every token ever issued.
-- **Two refreshes at the same moment are not theft.** Two browser tabs can refresh with the same token at once. Within 10 seconds of a refresh, the previous token gets the same new token back instead of ending every session.
-- **Signing out takes effect at once.** Every signed-in request checks that its session still exists and that the account is active (one database query), so a signed-out device, or a suspended account, can't keep using a 15-minute access token.
-- **The refresh cookie is `SameSite=Strict`, sent only to `/v1/auth/refresh`.** In production the frontend and the API need to share a site (for example `app.` and `api.` on one domain), because browsers block cookies between unrelated sites.
-- **`jsonwebtoken`**, already installed, signs the access tokens (HS256 only).
+- **Resend through its HTTP API, with no package.** Sending is one HTTPS request, so `fetch` does it and nothing needs downloading. A test stands in for Resend with a small local server.
+- **`EMAIL_DRIVER` says how email goes out:** `resend` for real sending, `log` for local work (the email, link included, is written to the worker's log), `memory` for tests. Required, like `STORAGE_DRIVER`, so production can't quietly skip sending.
+- **Emails are sent by the worker, never during a request.** Jobs carry only the user's id. The worker makes the link when it sends, so no usable link ever sits in the queue's table.
+- **Email links are single-use random tokens**, stored as SHA-256 hashes in a new `EmailToken` table, as planned. A verification link lasts 24 hours. Asking for a new one doesn't cancel the old one, so a retried send can't break a link already delivered; confirming removes them all.
+- **Links open the frontend** (`<FRONTEND_URL>/verify-email?token=...`), which sends the token to the API. Opening a link changes nothing by itself, so email scanners that open links can't confirm an address.
+- **Sign-up with a used address emails its owner** ("someone tried to sign up with your email", with sign-in and forgot-password links), at most once an hour per account. It never sends a verification link: confirming an account someone else created with your address would hand it to them.
+- **What an unverified account can't do** is in the scope already: post a job or apply. Each gets the check when it's built (milestones 14 and up). Signing in stays allowed.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. User and Session tables | Done | Migration `add_users_and_sessions`. User: email (unique, stored trimmed and lowercased), password hash, name, optional phone in international format, kind (member or staff), status (active, suspended or banned), and when the email was verified. Session: one per signed-in device, with the refresh counter and secret, expiry, browser and IP address; deleted with its user. Database checks back up the email, name, phone and secret rules (`test/users-table.test.ts`). |
-| 2. Tokens: access tokens (15 minutes) and refresh tokens (30 days, a new one at each use) | Done | `lib/tokens.ts`. Access tokens: HS256 JWTs naming the user, the session and the staff flag; other algorithms, other keys, altered or expired tokens are refused. Refresh tokens: `<session id>.<generation>.<signature>`, an HMAC with a server key and the session's secret, so any generation can be checked without storing tokens. Each use has its own key, derived from `JWT_SECRET`. `test/tokens.test.ts`; leaving the session's secret out of the signature fails it. |
-| 3. `POST /v1/auth/sign-up` and `/sign-in`, with their API docs | Done | The first `routes/`, `controllers/`, `services/` and `schemas/` files for a feature (`auth`, and `me.schema.ts` for the user's view). Sign-up answers `202` with the same message for a new or a used address, and changes nothing on an existing account; passwords are 10 to 128 characters. Sign-in returns the access token and the user and sets the refresh cookie; a wrong password and an unknown email get the same `INVALID_CREDENTIALS` answer, and an unknown email still costs a password check, so timing doesn't tell them apart. Suspended and banned accounts get `ACCOUNT_DISABLED`, only with the right password. Staff can't sign in until two-step verification (milestone 12). Limits per IP: 20 sign-ups an hour, 30 sign-ins in 15 minutes. `test/auth.test.ts`. |
-| 4. Sign-in check for routes, `GET /v1/me` and `PATCH /v1/me` | Done | `middleware/auth.ts`: `requireAuth` checks the access token, then (one query) that its session still exists, hasn't expired and belongs to the token's user, and that the account is active; it sets `req.auth`. 401s carry `WWW-Authenticate: Bearer`, with `error="invalid_token"` when a token was sent. `GET /v1/me` returns the user; `PATCH /v1/me` changes the name and phone number only. The API docs describe the bearer token. `test/me.test.ts`; ignoring session expiry fails it. |
-| 5. `POST /v1/auth/refresh` with reuse detection, and `/sign-out` | Done | The "done when" test passes (`test/sessions.test.ts`). Refresh reads only the cookie, returns a new access token and a new cookie, and extends the session by 30 days. A token of an earlier generation ends every session of that user; junk, forged tokens and unknown sessions are just refused. Two refreshes with the same token within 10 seconds both get the same new token, and only one moves the session on. A refused token's cookie is removed. Sign-out ends only this session. CORS now allows credentials, so browsers send the cookie, and exposes `X-Request-Id`. Turning off reuse detection fails 2 tests; turning off the 10 seconds fails 1. Full suite: 98 tests, 97 pass, 1 skipped on Windows. |
-| 6. Docs: plan, README, settings examples | Done | Plan: how sessions work now (the session check on every request, computed refresh tokens, the 10 seconds, sign-up not signing in, one site for frontend and API), production needing a custom domain, and decision rows. README: what's built, signing in under API basics, the folder list. `.env.example`: changing `JWT_SECRET` signs everybody out. The migration is applied to the `dev` database too. |
-
-All tasks are done. The "done when" test holds: refresh-token rotation and reuse detection are tested (`test/sessions.test.ts`).
-
-**Next:** CI on the branch, merge into `master`, then milestone 9: email sending with Resend through the queue, email templates, email verification and resend.
+| 1. Email sender: Resend, log and memory drivers, and their settings | To do | |
+| 2. Email templates: a shared layout, the verification email and the sign-up notice | To do | |
+| 3. `EmailToken` table, and making and using tokens | To do | |
+| 4. Email jobs in the worker, queued by sign-up | To do | |
+| 5. `POST /v1/auth/verify-email` and `/verify-email/resend`, tested end to end with the worker | To do | |
+| 6. Docs: plan, README, settings examples | To do | |
 
 ## Notes for later
 
 - **Expired sessions stay in the table** until their refresh token comes back. Add a daily clean-up job for them (with the file clean-up), once the worker has scheduled jobs.
-- **Milestone 9: email the owner when someone signs up with their address**, and decide what an unverified account can't do.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10's per-account limits and lockout should carry most of the weight.
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
 - **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
@@ -43,6 +38,19 @@ All tasks are done. The "done when" test holds: refresh-token rotation and reuse
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 8, sign-up and sign-in
+
+Merged into `master` on 28 December 2026; CI then passed on `master` with all 98 tests. The "done when" test held: refresh-token rotation and reuse detection are tested (`test/sessions.test.ts`).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. User and Session tables | Done | Migration `add_users_and_sessions`, with database checks on email, name, phone and the session secret. |
+| 2. Tokens | Done | `lib/tokens.ts`: 15-minute HS256 access tokens; refresh tokens computed from the session id, a counter, the session's secret and a server key, so none is stored and any old one is recognised. |
+| 3. Sign-up and sign-in | Done | Sign-up gives the same `202` answer for a new or a used address; sign-in gives the same `INVALID_CREDENTIALS` answer for a wrong password or an unknown email. Staff can't sign in until two-step verification. |
+| 4. Sign-in check, `GET`/`PATCH /v1/me` | Done | `requireAuth` checks the token and, in one query, the session and the account, so signing out works at once. |
+| 5. Refresh and sign-out | Done | A reused refresh token ends every session of the user; two refreshes within 10 seconds share one new token. CORS allows credentials. |
+| 6. Docs | Done | Plan, README and `.env.example`. Production needs the frontend and API on one site. |
 
 ### Milestone 7, job queue and worker
 
