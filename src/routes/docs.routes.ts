@@ -5,6 +5,7 @@ import { createDocument, type ZodOpenApiPathsObject } from "zod-openapi";
 import { HttpError } from "../lib/http.js";
 import { errorResponses, jsonResponse } from "../lib/openapi.js";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "../lib/pagination.js";
+import { authPaths } from "./auth.routes.js";
 
 const description = `Backend for AI Recruiter.
 
@@ -40,8 +41,11 @@ const systemPaths: ZodOpenApiPathsObject = {
 export const openApiDocument = createDocument({
   openapi: "3.1.0",
   info: { title: "AI Recruiter API", version: "v1", description },
-  tags: [{ name: "System", description: "Health checks." }],
-  paths: { ...systemPaths },
+  tags: [
+    { name: "System", description: "Health checks." },
+    { name: "Auth", description: "Signing up, in and out." },
+  ],
+  paths: { ...systemPaths, ...authPaths },
 });
 
 /**

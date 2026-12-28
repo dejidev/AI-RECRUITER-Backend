@@ -23,7 +23,7 @@ export function jsonResponse(description: string, schema: z.ZodType): ZodOpenApi
 }
 
 /** An error response. The id makes it appear once in the docs, referenced by each route. */
-function errorResponse(id: string, description: string): ZodOpenApiResponseObject {
+export function errorResponse(id: string, description: string): ZodOpenApiResponseObject {
   return { ...jsonResponse(description, errorBody), id };
 }
 

@@ -1,0 +1,44 @@
+import type { Request, RequestHandler, Response } from "express";
+import { ACCESS_TOKEN_SECONDS, SESSION_DAYS } from "../lib/tokens.js";
+import { SIGN_UP_MESSAGE, signInBody, signUpBody } from "../schemas/auth.schema.js";
+import { meView } from "../schemas/me.schema.js";
+import * as authService from "../services/auth.service.js";
+
+/**
+ * The refresh token's cookie. httpOnly, so page scripts can't read it; Secure; and
+ * SameSite=Strict with a path that only the refresh endpoint matches, so browsers send
+ * it nowhere else. The frontend calls the API with `credentials: "include"`.
+ */
+export const REFRESH_COOKIE = "refresh_token";
+export const REFRESH_COOKIE_PATH = "/v1/auth/refresh";
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict", path: REFRESH_COOKIE_PATH } as const;
+
+function setRefreshCookie(res: Response, token: string) {
+  res.cookie(REFRESH_COOKIE, token, { ...cookieOptions, maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
+}
+
+/** What the session records about the device. Capped to the database's limit. */
+function device(req: Request): authService.Device {
+  const userAgent = req.get("user-agent");
+  return {
+    userAgent: userAgent ? Array.from(userAgent).slice(0, 512).join("") : null,
+    ipAddress: req.ip ?? null,
+  };
+}
+
+const accessToken = (token: string) => ({
+  accessToken: token,
+  tokenType: "Bearer" as const,
+  expiresIn: ACCESS_TOKEN_SECONDS,
+});
+
+export const signUp: RequestHandler = async (req, res) => {
+  await authService.signUp(signUpBody.parse(req.body));
+  res.status(202).json({ message: SIGN_UP_MESSAGE });
+};
+
+export const signIn: RequestHandler = async (req, res) => {
+  const result = await authService.signIn(signInBody.parse(req.body), device(req));
+  setRefreshCookie(res, result.refreshToken);
+  res.json({ ...accessToken(result.accessToken), user: meView(result.user) });
+};
