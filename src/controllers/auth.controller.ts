@@ -2,7 +2,7 @@ import type { Request, RequestHandler, Response } from "express";
 import { HttpError } from "../lib/http.js";
 import { ACCESS_TOKEN_SECONDS, SESSION_DAYS } from "../lib/tokens.js";
 import { authOf } from "../middleware/auth.js";
-import { SIGN_UP_MESSAGE, signInBody, signUpBody } from "../schemas/auth.schema.js";
+import { RESEND_MESSAGE, SIGN_UP_MESSAGE, signInBody, signUpBody, verifyEmailBody } from "../schemas/auth.schema.js";
 import { meView } from "../schemas/me.schema.js";
 import * as authService from "../services/auth.service.js";
 
@@ -75,6 +75,16 @@ export const refresh: RequestHandler = async (req, res) => {
     if (err instanceof HttpError && (err.status === 401 || err.status === 403)) clearRefreshCookie(res);
     throw err;
   }
+};
+
+export const verifyEmail: RequestHandler = async (req, res) => {
+  await authService.verifyEmail(verifyEmailBody.parse(req.body).token);
+  res.status(204).end();
+};
+
+export const resendVerificationEmail: RequestHandler = async (req, res) => {
+  await authService.resendVerificationEmail(authOf(req).user);
+  res.status(202).json({ message: RESEND_MESSAGE });
 };
 
 export const signOut: RequestHandler = async (req, res) => {

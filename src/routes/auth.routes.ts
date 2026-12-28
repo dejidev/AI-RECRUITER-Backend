@@ -9,8 +9,9 @@ import {
   accessTokenBody,
   signedInBody,
   signInBody,
-  signUpAcceptedBody,
+  messageBody,
   signUpBody,
+  verifyEmailBody,
 } from "../schemas/auth.schema.js";
 
 /** /v1/auth: signing up, in and out. Limits are per IP address. */
@@ -21,6 +22,9 @@ authRouter.post("/sign-in", limit(30, 15), auth.signIn);
 // Generous: every open tab refreshes, and many people can share one mobile network address.
 authRouter.post("/refresh", limit(300, 15), auth.refresh);
 authRouter.post("/sign-out", requireAuth, auth.signOut);
+authRouter.post("/verify-email", limit(30, 15), auth.verifyEmail);
+// Each account can also ask only once a minute (the service checks).
+authRouter.post("/verify-email/resend", limit(10, 60), requireAuth, auth.resendVerificationEmail);
 
 const json = (schema: z.ZodType) => ({ content: { "application/json": { schema } } });
 
@@ -43,7 +47,10 @@ export const authPaths: ZodOpenApiPathsObject = {
         "Gives the same answer whether or not the email already has an account, so nobody can use it to find out who has one. It doesn't sign in: call sign-in next.",
       requestBody: { required: true, ...json(signUpBody) },
       responses: {
-        202: jsonResponse("Accepted. The account exists now, unless the address already had one.", signUpAcceptedBody),
+        202: jsonResponse(
+          "Accepted. A new account gets an email with a link to confirm the address; if the address already had an account, its owner is told instead.",
+          messageBody,
+        ),
         400: errorResponses.validationFailed,
         429: errorResponses.rateLimited,
         500: errorResponses.internalError,
@@ -93,6 +100,41 @@ When the token is refused (\`401\` or \`403\`), the cookie is removed.`,
           headers: clearsRefreshCookie,
         },
         403: errorResponses.accountDisabled,
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/auth/verify-email": {
+    post: {
+      tags: ["Auth"],
+      summary: "Confirm an email address",
+      description:
+        "The link in the verification email opens the frontend's `/verify-email` page, which sends its `token` here. Each link works once, for 24 hours, and only while the account still has the address it was sent to. No sign-in needed.",
+      requestBody: { required: true, ...json(verifyEmailBody) },
+      responses: {
+        204: { description: "The address is confirmed.", headers: requestIdHeaders },
+        400: errorResponse(
+          "VerifyEmailRefused",
+          "No token (`VALIDATION_FAILED`), or the link is unknown, used or expired (`INVALID_TOKEN`): ask for a new one.",
+        ),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/auth/verify-email/resend": {
+    post: {
+      tags: ["Auth"],
+      summary: "Send a new verification email",
+      description:
+        "Emails a new link to the signed-in user's address. Earlier links keep working until they expire. Once a minute at most per account (counted by the clock).",
+      security: [{ bearerAuth: [] }],
+      responses: {
+        202: jsonResponse("The email is on its way.", messageBody),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        409: errorResponse("EmailAlreadyVerified", "The address is confirmed already: `EMAIL_ALREADY_VERIFIED`."),
         429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },

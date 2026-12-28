@@ -3,23 +3,36 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { JobWithMetadata } from "pg-boss";
+import { db } from "../src/lib/db.js";
+import { hashPassword } from "../src/lib/password.js";
 import { createBoss, sendJob, stopQueue } from "../src/lib/queue.js";
+import { call, signIn, startApi, TEST_PASSWORD, testEmails } from "./api.js";
+import { fakeResend } from "./fake-resend.js";
 import { fakeSentry } from "./fake-sentry.js";
 
-// Milestone 7's "done when": a test job runs in the worker. Starts the real worker as its own
-// process, loaded the way `npm run worker` loads it, on the test database, with Sentry
-// pointed at a fake Sentry server on this machine.
+// Jobs through the real worker, started as its own process the way `npm run worker` starts
+// it, on the test database, with Sentry and Resend replaced by fake servers on this machine.
+// Milestone 7's "done when" (a test job runs in the worker) and milestone 9's (verification
+// works end to end with a fake email provider). All in one file, so only one worker runs
+// during the tests: two would take each other's jobs.
 
 const sentry = await fakeSentry();
+const resend = await fakeResend();
 const reader = createBoss("api");
+const api = startApi();
+const emails = testEmails("worker");
 let worker: ChildProcess | undefined;
 let output = "";
 
 after(async () => {
   worker?.kill();
   await reader.stop({ graceful: false });
+  await api.close();
   await stopQueue();
   await sentry.close();
+  await resend.close();
+  await db.user.deleteMany({ where: { email: { in: emails.all } } });
+  await db.$disconnect();
 });
 
 /** The worker's log lines (JSON), for one job. */
@@ -51,7 +64,17 @@ async function settled(jobId: string) {
 test("a test job runs in the worker, and its answer is saved", async () => {
   await reader.start();
   worker = spawn(process.execPath, ["--import", "tsx", "--import", "./src/instrument.ts", "src/worker.ts"], {
-    env: { ...process.env, SENTRY_DSN: sentry.dsn, SENTRY_ENVIRONMENT: "test", LOG_LEVEL: "info", LOG_FORMAT: "json" },
+    env: {
+      ...process.env,
+      SENTRY_DSN: sentry.dsn,
+      SENTRY_ENVIRONMENT: "test",
+      LOG_LEVEL: "info",
+      LOG_FORMAT: "json",
+      EMAIL_DRIVER: "resend",
+      EMAIL_FROM: "AI Recruiter <hello@test.example>",
+      RESEND_API_KEY: "re_test_key",
+      RESEND_BASE_URL: resend.baseUrl,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   worker.stdout!.on("data", (d) => (output += d));
@@ -90,6 +113,79 @@ test("a failing job is retried, then fails, and only its last failure goes to Se
   assert.equal(reports.length, 1, "one report, for the last attempt");
   assert.equal(reports[0]!.tags.job, "system.ping");
   assert.match(reports[0]!.exception.values[0].value, /failed on purpose/);
+});
+
+/** The token in an email's verification link. */
+function tokenIn(text: string) {
+  const token = /\/verify-email\?token=([\w-]+)/.exec(text)?.[1];
+  assert.ok(token, "the email has a verification link");
+  return token;
+}
+
+const getMe = (token: string) => call(api.base, "/v1/me", { token });
+const verify = (token: string) => call(api.base, "/v1/auth/verify-email", { body: { token } });
+const resendLink = (token: string) => call(api.base, "/v1/auth/verify-email/resend", { method: "POST", token });
+
+test("verification end to end: sign up, the worker emails a link through Resend, the link confirms", async () => {
+  const email = emails.next();
+  const signUp = await call(api.base, "/v1/auth/sign-up", { body: { name: "Ada Obi", email, password: TEST_PASSWORD } });
+  assert.equal(signUp.status, 202);
+
+  const sent = await resend.emailTo(email, "Confirm your email address");
+  assert.equal(sent.headers.authorization, "Bearer re_test_key");
+  assert.equal(sent.body.from, "AI Recruiter <hello@test.example>");
+  assert.deepEqual(sent.body.to, [email]);
+  const token = tokenIn(sent.body.text);
+  assert.ok(sent.body.html.includes(token), "the HTML version has the link too");
+
+  const me = await signIn(api.base, email);
+  assert.equal((await getMe(me.accessToken)).body.emailVerified, false);
+
+  const confirmed = await verify(token);
+  assert.equal(confirmed.status, 204);
+  assert.equal((await getMe(me.accessToken)).body.emailVerified, true);
+  const user = await db.user.findUniqueOrThrow({ where: { email } });
+  assert.ok(user.emailVerifiedAt);
+
+  const again = await verify(token);
+  assert.equal(again.status, 400);
+  assert.equal(again.body.error.code, "INVALID_TOKEN", "a link works once");
+
+  const resent = await resendLink(me.accessToken);
+  assert.equal(resent.status, 409);
+  assert.equal(resent.body.error.code, "EMAIL_ALREADY_VERIFIED");
+});
+
+test("signing up again with the address emails its owner a notice, not a link", async () => {
+  const email = emails.next();
+  await call(api.base, "/v1/auth/sign-up", { body: { name: "Ada Obi", email, password: TEST_PASSWORD } });
+  await resend.emailTo(email, "Confirm your email address");
+
+  await call(api.base, "/v1/auth/sign-up", { body: { name: "Someone", email, password: "someone else's password" } });
+  const notice = await resend.emailTo(email, "Someone tried to sign up with your email address");
+  assert.ok(!notice.body.text.includes("verify-email"), "no verification link");
+  assert.match(String(notice.headers["idempotency-key"]), /^sign-up-attempt\//);
+  assert.equal(resend.received.filter((r) => r.body.to.includes(email)).length, 2, "nothing else was sent");
+});
+
+test("asking for a new link sends one, at most once a minute", async () => {
+  const email = emails.next();
+  // Made directly, so sign-up's own email doesn't count towards the minute.
+  await db.user.create({ data: { email, name: "Ada Obi", passwordHash: await hashPassword(TEST_PASSWORD) } });
+  const me = await signIn(api.base, email);
+
+  // The minute is counted by the clock (:00 to :59). Start early in one, so both asks fall in it.
+  while (Date.now() % 60_000 < 3_000 || Date.now() % 60_000 > 30_000) await new Promise((r) => setTimeout(r, 500));
+  const first = await resendLink(me.accessToken);
+  assert.equal(first.status, 202);
+  assert.deepEqual(first.body, { message: "A new link is on its way. It expires in 24 hours." });
+  const second = await resendLink(me.accessToken);
+  assert.equal(second.status, 429);
+  assert.equal(second.body.error.code, "RATE_LIMITED");
+
+  const sent = await resend.emailTo(email, "Confirm your email address");
+  assert.equal((await verify(tokenIn(sent.body.text))).status, 204);
+  assert.equal((await getMe(me.accessToken)).body.emailVerified, true);
 });
 
 test(

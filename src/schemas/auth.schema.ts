@@ -25,10 +25,18 @@ export const signInBody = z.strictObject({
   password: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),
 });
 
-/** Sign-up's answer, the same whether or not the address already had an account. */
-export const signUpAcceptedBody = z.strictObject({ message: z.string() });
+/** An answer that is only a message, such as sign-up's. */
+export const messageBody = z.strictObject({ message: z.string() }).meta({ id: "Message" });
 
 export const SIGN_UP_MESSAGE = "Thanks for signing up. Check your email to confirm your address.";
+
+export const verifyEmailBody = z.strictObject({
+  token: z.string().min(1, "is required").max(256, "is too long").meta({
+    description: "The `token` from the link in the email: `<FRONTEND_URL>/verify-email?token=...`.",
+  }),
+});
+
+export const RESEND_MESSAGE = "A new link is on its way. It expires in 24 hours.";
 
 /** A new access token. The refresh token comes separately, in a cookie. */
 export const accessTokenBody = z

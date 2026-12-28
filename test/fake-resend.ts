@@ -34,13 +34,14 @@ export async function fakeResend() {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
 
-  /** Waits until an email to this address arrives, and returns it. */
-  async function emailTo(address: string, timeoutMs = 60_000) {
+  /** Waits until an email to this address (with this subject, if given) arrives, and returns it. */
+  async function emailTo(address: string, subject?: string, timeoutMs = 120_000) {
     const until = Date.now() + timeoutMs;
-    const find = () => received.find((r) => r.body?.to?.includes(address));
+    const find = () =>
+      received.find((r) => r.body?.to?.includes(address) && (subject === undefined || r.body.subject === subject));
     while (!find() && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
     const found = find();
-    assert.ok(found, `no email to ${address} arrived`);
+    assert.ok(found, `no email to ${address}${subject ? ` about "${subject}"` : ""} arrived`);
     return found;
   }
 

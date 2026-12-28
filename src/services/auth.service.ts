@@ -4,6 +4,7 @@ import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { sendJobOnce } from "../lib/queue.js";
+import { useEmailToken } from "./email-tokens.service.js";
 import { reportError } from "../lib/sentry.js";
 import {
   type AccessClaims,
@@ -33,9 +34,11 @@ export interface SignedIn extends Tokens {
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const sessionExpiry = (from = new Date()) => new Date(from.getTime() + SESSION_DAYS * DAY_MS);
 
-/** At most one verification email a minute per account, from sign-up or asking again. */
+/**
+ * At most one verification email a minute per account, from sign-up or asking again, and
+ * one sign-up notice an hour. pg-boss counts by the clock (one per minute from :00 to :59).
+ */
 export const VERIFY_EMAIL_EVERY_SECONDS = 60;
-/** At most one "someone tried to sign up with your address" email an hour per account. */
 export const SIGN_UP_NOTICE_EVERY_SECONDS = 60 * 60;
 
 /**
@@ -78,6 +81,28 @@ async function queueEmail(send: () => Promise<unknown>) {
     logger.error({ err }, "Could not queue a sign-up email");
     reportError(err, { source: "sign-up" });
   }
+}
+
+/** Confirms the address a verification link was sent to. */
+export async function verifyEmail(token: string): Promise<void> {
+  const used = await useEmailToken(token, "verify_email");
+  if (!used) {
+    throw new HttpError(400, "This link is invalid, used or expired. Ask for a new one", { code: "INVALID_TOKEN" });
+  }
+  await db.user.updateMany({ where: { id: used.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
+}
+
+/** Queues a new verification email for a signed-in user whose address isn't confirmed yet. */
+export async function resendVerificationEmail(user: User): Promise<void> {
+  if (user.emailVerifiedAt) {
+    throw new HttpError(409, "Your email address is confirmed already", { code: "EMAIL_ALREADY_VERIFIED" });
+  }
+  const jobId = await sendJobOnce(
+    "email.verify-address",
+    { userId: user.id },
+    { key: user.id, seconds: VERIFY_EMAIL_EVERY_SECONDS },
+  );
+  if (!jobId) throw new HttpError(429, "A link was sent less than a minute ago. Please wait a minute before asking again");
 }
 
 /** A real hash of nothing anyone knows, checked when the email is unknown. */

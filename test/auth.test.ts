@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { db } from "../src/lib/db.js";
 import { verifyPassword } from "../src/lib/password.js";
 import { verifyAccessToken } from "../src/lib/tokens.js";
-import { SIGN_UP_MESSAGE, signedInBody, signUpAcceptedBody } from "../src/schemas/auth.schema.js";
+import { messageBody, SIGN_UP_MESSAGE, signedInBody } from "../src/schemas/auth.schema.js";
 import { errorBody } from "../src/schemas/common.schema.js";
 import { call, refreshCookie, startApi, testEmails } from "./api.js";
 
@@ -30,7 +30,7 @@ test("sign-up creates the account: email trimmed and lowercased, password hashed
 
   assert.equal(res.status, 202);
   assert.deepEqual(res.body, { message: SIGN_UP_MESSAGE });
-  assert.ok(signUpAcceptedBody.safeParse(res.body).success, "matches the API docs");
+  assert.ok(messageBody.safeParse(res.body).success, "matches the API docs");
 
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   assert.equal(user.name, "Ada Obi");
