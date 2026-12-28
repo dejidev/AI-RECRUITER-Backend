@@ -1,4 +1,4 @@
-import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { env } from "../env.js";
@@ -93,3 +93,13 @@ export function refreshTokenIsGenuine(token: RefreshToken, tokenSecret: Uint8Arr
   const expected = signature(token.sessionId, token.generation, tokenSecret);
   return expected.length === token.signature.length && timingSafeEqual(expected, token.signature);
 }
+
+/*
+ * Email links (verification now; password reset and email change later): a random token
+ * in the link, and only its SHA-256 in the database. A fast hash is enough here, because
+ * the token is 32 random bytes, far too many to guess.
+ */
+
+export const newLinkToken = () => randomBytes(32).toString("base64url");
+
+export const hashLinkToken = (token: string) => createHash("sha256").update(token).digest("hex");

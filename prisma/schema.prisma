@@ -58,7 +58,8 @@ model User {
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
-  sessions Session[]
+  sessions    Session[]
+  emailTokens EmailToken[]
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -82,6 +83,30 @@ model Session {
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+/// What an email link is for. Password resets and email changes add theirs later.
+enum EmailTokenPurpose {
+  verify_email
+}
+
+/// A single-use link sent by email (src/services/email-tokens.service.ts). Using one
+/// deletes it and the user's other links for the same purpose.
+model EmailToken {
+  id        String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String            @db.Uuid
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  /// SHA-256 of the token, in lowercase hex. The token itself is only in the email.
+  tokenHash String            @unique @db.Char(64)
+  /// The address it was sent to. The link only works while the account still has it.
+  email     String
+  expiresAt DateTime          @db.Timestamptz(3)
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, purpose])
   @@index([expiresAt])
 }
 
