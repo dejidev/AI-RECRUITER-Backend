@@ -2,39 +2,33 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 9, email sending and verification
+## Current: milestone 10, passwords
 
-Branch: `milestone-9-email`, from `master`.
+Branch: `milestone-10-passwords`, from `master`.
 
-**Done when:** verification works end to end with a fake email provider.
+**Done when:** every password rule in "Account security rules" has a passing test.
 
 Decisions for this milestone:
 
-- **Resend through its HTTP API, with no package.** Sending is one HTTPS request, so `fetch` does it and nothing needs downloading. A test stands in for Resend with a small local server.
-- **`EMAIL_DRIVER` says how email goes out:** `resend` for real sending, `log` for local work (the email, link included, is written to the worker's log), `memory` for tests. Required, like `STORAGE_DRIVER`, so production can't quietly skip sending.
-- **Emails are sent by the worker, never during a request.** Jobs carry only the user's id. The worker makes the link when it sends, so no usable link ever sits in the queue's table.
-- **Email links are single-use random tokens**, stored as SHA-256 hashes in a new `EmailToken` table, as planned. A verification link lasts 24 hours. Asking for a new one doesn't cancel the old one, so a retried send can't break a link already delivered; confirming removes them all.
-- **Links open the frontend** (`<FRONTEND_URL>/verify-email?token=...`), which sends the token to the API. Opening a link changes nothing by itself, so email scanners that open links can't confirm an address.
-- **Sign-up with a used address emails its owner** ("someone tried to sign up with your email", with sign-in and forgot-password links), at most once an hour per account. It never sends a verification link: confirming an account someone else created with your address would hand it to them.
-- **What an unverified account can't do** is in the scope already: post a job or apply. Each gets the check when it's built (milestones 14 and up). Signing in stays allowed.
+- **Breached passwords are refused** with Have I Been Pwned's range API, as planned: it only ever receives the first 5 characters of the password's SHA-1 hash, and the answer is padded so its size gives nothing away. If it can't be reached within 3 seconds, the password is allowed and the miss is logged: an outage elsewhere shouldn't stop people signing up. `BREACH_CHECK=off` turns it off for tests.
+- **A password can't contain the email's name** (the part before `@`, when it is 4 characters or more), a common choice that breach lists miss.
+- **CAPTCHA with Cloudflare Turnstile on sign-up and forgot-password**, as planned. `CAPTCHA_DRIVER` is `turnstile` or `off` and is required, like the storage and email settings, so production can't quietly run without it. Turnstile is called with `fetch`; nothing to install. If it can't be reached, the request is refused: the CAPTCHA is there to stop abuse.
+- **Sign-in lockout counts failures per email address and per IP address**, in a new `SignInThrottle` table. An email gets 5 free tries, then a growing wait between tries (1, 2, 4, 8 seconds...), then a 15-minute lock at 10, and its owner is emailed. An IP address gets more (20, and a lock at 50), because many people share one mobile network address. Unknown emails are counted the same way, so a lock can't reveal which emails have accounts. Counts start again after 15 minutes without a failure; signing in, or resetting the password, clears the email's count.
+- **Resetting a password** ends every session, confirms the email address (the link proves the person reads that mailbox), clears the email's sign-in lock and sends a confirmation email. A reset link lasts 1 hour. A password that breaks a rule doesn't use up the link.
+- **Changing a password** needs the current one, ends every other session and sends a confirmation email. A wrong current password is a `400` on that field, not a `401`, so the app doesn't take it for an ended session.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Email sender: Resend, log and memory drivers, and their settings | Done | `lib/email.ts`. Resend through `fetch`, with an idempotency key so a retried job can't send twice; a refused email throws with only the status and Resend's error name, because its message can repeat the address. `EMAIL_DRIVER` is required; `resend` also needs `EMAIL_FROM` and `RESEND_API_KEY`, or the app won't start. Added to `.env.example`, `.env.test.example` and CI, and to your local `.env` (`log`) and `.env.test` (`memory`). `test/email.test.ts`, with a local stand-in for Resend (`test/fake-resend.ts`). |
-| 2. Email templates: a shared layout, the verification email and the sign-up notice | Done | A new `src/emails/` folder. `layout.ts`: every email in plain text and simple HTML (inline styles, no images or scripts), with everything escaped, and links to frontend pages relative to `FRONTEND_URL`. `account.ts`: the verification email (a 24-hour link to `/verify-email?token=...`) and the sign-up notice (links to `/sign-in` and `/forgot-password`). Neither uses the name: whoever signed up typed it, and they may not own the address, so it could carry their message to its owner. `test/emails.test.ts`. |
-| 3. `EmailToken` table, and making and using tokens | Done | Migration `add_email_tokens`: the token's SHA-256 (checked by the database), its purpose (`verify_email` for now), the address it was sent to, and its expiry; deleted with the user. `services/email-tokens.service.ts`: a token works once, even when used twice at the same moment, and only while the account still has the address it was sent to; using one removes the user's others for the same purpose. `test/email-tokens.test.ts`; dropping the single-use claim fails it. |
-| 4. Email jobs in the worker, queued by sign-up | Done | Two jobs, `email.verify-address` and `email.sign-up-attempt`, carrying only the user's id; up to 5 more tries over about 15 minutes. `services/account-emails.service.ts` looks the user up when the job runs, so the email goes to the account's address then; a confirmed address or a deleted account gets nothing. A new link at each try (no idempotency key, since the emails differ); the notice has one, so a retry can't send it twice. Sign-up queues the verification email for a new account, or the notice for a used address, at most once an hour per account (`sendJobOnce`, pg-boss's throttling). If queueing fails, sign-up still answers the same: the failure is logged and reported. The API's queue connection now stops with the server, and in tests. `test/account-emails.test.ts`; removing the hourly limit fails it. |
-| 5. `POST /v1/auth/verify-email` and `/verify-email/resend`, tested end to end with the worker | Done | The "done when" test passes. `verify-email` (no sign-in) takes the link's token: `204`, or `INVALID_TOKEN` for an unknown, used or expired link, or one sent to an address the account no longer has. `resend` (signed in) queues a new link: `202`, `EMAIL_ALREADY_VERIFIED`, or `429` within the same minute. In `test/worker.test.ts`, so only one worker runs during the tests: sign-up, the worker emails the link through a fake Resend, the link confirms the address and works once; signing up again with the address sends its owner the notice; asking again sends a new link, once a minute. Endpoint refusals in `test/verify-email.test.ts`. Not saving the confirmation fails 2 tests. |
-| 6. Docs: plan, README, settings examples | Done | Plan: Resend with `fetch` and `EMAIL_DRIVER`, the `emails/` folder, how email links work, the verification rule, email jobs in the worker and `sendJobOnce`, the worker's email settings in production, and decision rows. README: what's built, Resend in the stack, `EMAIL_DRIVER=log` for local work, the folder list, and the frontend pages emails link to. `.env.example` has the email settings (task 1). The migration is applied to the `dev` database. |
-
-All tasks are done. The "done when" test holds: verification works end to end with a fake email provider (`test/worker.test.ts`).
-
-**Next:** CI on the branch, merge into `master`, then milestone 10: new password rules with the breach check, forgot and reset password, change password, sign-in lockout, Turnstile.
+| 1. Password rules: the breach check and the email's name, on sign-up | To do | |
+| 2. Turnstile on sign-up | To do | |
+| 3. Forgot and reset password, with the confirmation email | To do | |
+| 4. Change password | To do | |
+| 5. Sign-in lockout: growing waits, a 15-minute lock, the owner emailed | To do | |
+| 6. Docs, and each password rule matched to its test | To do | |
 
 ## Notes for later
 
 - **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
-- **Milestone 10: resetting a password should also confirm the address**, since the reset link proves the person reads that mailbox.
 - **Expired sessions stay in the table** until their refresh token comes back. Add a daily clean-up job for them (with the file clean-up), once the worker has scheduled jobs.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10's per-account limits and lockout should carry most of the weight.
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
@@ -44,6 +38,19 @@ All tasks are done. The "done when" test holds: verification works end to end wi
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 9, email sending and verification
+
+Merged into `master` on 28 December 2026 after CI passed on the branch with all 123 tests. The "done when" test held: verification works end to end with a fake email provider (`test/worker.test.ts`).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Email sender | Done | `lib/email.ts`: Resend through `fetch`, plus `log` and `memory` drivers; `EMAIL_DRIVER` is required. |
+| 2. Email templates | Done | `src/emails/`: plain text and HTML, everything escaped; the first emails don't use the name, which whoever signed up typed. |
+| 3. `EmailToken` table | Done | Single-use link tokens, stored as hashes, tied to the address they were sent to. |
+| 4. Email jobs | Done | The worker sends; jobs carry only the user's id. Sign-up queues the verification link, or a notice to the owner of a used address (once an hour). |
+| 5. Verify and resend | Done | `POST /v1/auth/verify-email` and `/verify-email/resend` (once a minute), tested end to end with the worker and a fake Resend. |
+| 6. Docs | Done | Plan, README and settings examples. |
 
 ### Milestone 8, sign-up and sign-in
 
