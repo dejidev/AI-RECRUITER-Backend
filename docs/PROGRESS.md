@@ -21,7 +21,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. User and Session tables | Done | Migration `add_users_and_sessions`. User: email (unique, stored trimmed and lowercased), password hash, name, optional phone in international format, kind (member or staff), status (active, suspended or banned), and when the email was verified. Session: one per signed-in device, with the refresh counter and secret, expiry, browser and IP address; deleted with its user. Database checks back up the email, name, phone and secret rules (`test/users-table.test.ts`). |
-| 2. Tokens: access tokens (15 minutes) and refresh tokens (30 days, a new one at each use) | To do | |
+| 2. Tokens: access tokens (15 minutes) and refresh tokens (30 days, a new one at each use) | Done | `lib/tokens.ts`. Access tokens: HS256 JWTs naming the user, the session and the staff flag; other algorithms, other keys, altered or expired tokens are refused. Refresh tokens: `<session id>.<generation>.<signature>`, an HMAC with a server key and the session's secret, so any generation can be checked without storing tokens. Each use has its own key, derived from `JWT_SECRET`. `test/tokens.test.ts`; leaving the session's secret out of the signature fails it. |
 | 3. `POST /v1/auth/sign-up` and `/sign-in`, with their API docs | To do | |
 | 4. Sign-in check for routes, `GET /v1/me` and `PATCH /v1/me` | To do | |
 | 5. `POST /v1/auth/refresh` with reuse detection, and `/sign-out` | To do | |
