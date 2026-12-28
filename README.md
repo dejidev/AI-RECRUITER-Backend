@@ -30,7 +30,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | Phase | Milestones | Status |
 | --- | --- | --- |
 | 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | Done |
-| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | In progress: milestone 8 done, 9 next |
+| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | In progress: milestones 8 and 9 done, 10 next |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
 | 5. Job seekers: profiles, resumes, applying | 21–22 | Planned |
@@ -41,7 +41,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | 10. Admin: staff tools, moderation, merges | 35–37 | Planned |
 | 11. Launch: hardening and production deploy | 38–40 | Planned |
 
-Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, CI on every push, file storage (the first table, `Document`; uploads to Neon Object Storage, each file stored once per owner; 5-minute download links), time limits on database calls, error alerts with Sentry, and a job queue with a background worker. And the first features: sign-up, sign-in, refresh and sign-out (`/v1/auth`), and the signed-in user's own details (`GET` and `PATCH /v1/me`), with users and their signed-in devices in the `User` and `Session` tables.
+Already done: the database on Neon Postgres (pooled connection for the app, direct for migrations), the MVC folder structure, the `/v1` router, one error format, request logging, UUIDv7 ids, cursor pagination helpers, API docs generated from the code, CI on every push, file storage (the first table, `Document`; uploads to Neon Object Storage, each file stored once per owner; 5-minute download links), time limits on database calls, error alerts with Sentry, and a job queue with a background worker. And the first features: sign-up, sign-in, refresh and sign-out (`/v1/auth`), the signed-in user's own details (`GET` and `PATCH /v1/me`), with users and their signed-in devices in the `User` and `Session` tables, and email: the worker sends it through Resend, starting with the link that confirms a new account's address.
 
 ## Tech stack
 
@@ -54,7 +54,8 @@ Already done: the database on Neon Postgres (pooled connection for the app, dire
 | File storage | [Neon Object Storage](https://neon.com/docs/storage/overview) through its S3 API, requests signed with `aws4fetch` |
 | Job queue | [pg-boss](https://github.com/timgit/pg-boss) on the same Postgres, run by a separate worker process |
 | Error alerts | Sentry (`@sentry/node`), off unless `SENTRY_DSN` is set; no personal data is sent |
-| Chosen, not built yet | Claude API (AI screening), Resend (email), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Render (hosting) |
+| Email | [Resend](https://resend.com), through its HTTP API, sent by the worker |
+| Chosen, not built yet | Claude API (AI screening), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Render (hosting) |
 
 These were confirmed on 22 December 2026; see "Confirmed decisions" in the technical plan.
 
@@ -82,6 +83,7 @@ Then fill in `.env`:
 - **`JWT_SECRET`:** at least 32 random characters. The example file shows a command that generates one. Sign-in tokens are made with it, so changing it signs everybody out.
 - **Logs:** the example file sets `LOG_FORMAT=pretty`, which prints short, readable lines. Leave it out on the server, where JSON lines are easier to search.
 - **Files:** `STORAGE_DRIVER=memory` works with no account, but uploads are lost when the server stops. To use the `dev` branch's `documents` bucket, run `neon env pull --branch dev -s object-storage --file <a file outside the repo>`, copy the four `AWS_*` lines into `.env`, set `STORAGE_DRIVER=s3` and `STORAGE_BUCKET=documents`, then run `npm run check:storage`. Those keys work only for `dev`.
+- **Email:** `EMAIL_DRIVER=log` needs no account: the worker (`npm run dev:worker`) writes each email to its log instead of sending it, so you can open the links yourself. To really send, create a [Resend](https://resend.com) account, verify a domain there, and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY`.
 
 Never commit `.env`. It's already in `.gitignore`.
 
@@ -93,7 +95,7 @@ Never commit `.env`. It's already in `.gitignore`.
 npx prisma generate      # builds the database client
 npm run db:deploy        # applies migrations
 npm run dev              # http://localhost:8080, restarts on changes
-npm run dev:worker       # optional, in a second terminal: runs background jobs
+npm run dev:worker       # in a second terminal: runs background jobs, such as sending email
 ```
 
 `GET /health` returns `{"status":"ok"}` when the server and database are working. The API docs are at http://localhost:8080/v1/docs/.
@@ -140,13 +142,14 @@ src/
                       index.ts holds the /v1 API, docs.routes.ts the OpenAPI document
   controllers/        handle each request and send the JSON response
   services/           business rules (today: sign-up and sign-in, the user's own details,
-                      stored files, and CV text extraction)
+                      email links and account emails, stored files, CV text extraction)
   schemas/            request validation (Zod); common.schema.ts checks ids
   middleware/         sign-in check, request logging, errors, rate limits, uploads
   queue/              background jobs: jobs.ts lists them, handlers.ts does them
+  emails/             email templates, in plain text and HTML
   lib/                shared helpers: database client, logger, error codes, pagination,
                       OpenAPI building blocks, password hashing, sign-in tokens, file types,
-                      file storage, job queue, Sentry
+                      file storage, job queue, email sending, Sentry
 prisma/
   schema.prisma       the models: every table and relation, and the template for new ones
   migrations/
@@ -167,6 +170,7 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 
 - **New endpoints live under `/v1`.** A path that doesn't exist answers 404 in the standard error format. `GET /health` stays at the root for the host's checks.
 - **Signing in.** `POST /v1/auth/sign-in` returns an access token, sent as `Authorization: Bearer <token>` and valid for 15 minutes, and sets a refresh token cookie. `POST /v1/auth/refresh` swaps that cookie for a new access token (and a new cookie). The frontend calls the API with `credentials: "include"` so browsers keep and send the cookie. Each refresh token works once: an old one used again ends every session of that user.
+- **Email links open frontend pages:** `/verify-email?token=...` (from sign-up), `/sign-in` and `/forgot-password`. The page sends the token to the API (`POST /v1/auth/verify-email`); opening a link changes nothing by itself, so email scanners that open links can't use them up.
 - **The API docs are generated from the code**, from the same Zod schemas that check requests, so they can't drift from it. Browse them at `/v1/docs/`; the OpenAPI document itself is at `/v1/openapi.json`, for generating a typed client in the frontend.
 - **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.
 - **Ids are UUIDv7s**, such as `0193f8c4-7a1e-7c3b-9d2e-4f5a6b7c8d9e`. They sort by creation time and are safe to show in URLs. Anything else in an id's place is refused with `VALIDATION_FAILED`.

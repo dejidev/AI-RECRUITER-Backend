@@ -25,7 +25,7 @@ Everything new has a free tier big enough for development and the first users.
 | Job queue | pg-boss | Runs on the Postgres we already have, so no Redis service to pay for or run. Handles retries, delays and schedules. |
 | File storage | Neon Object Storage, through `aws4fetch` (a small S3 request signer) | Part of the Neon project we already use: no second provider or payment card, and buckets branch with the database. It speaks the S3 API with the standard `AWS_*` settings, so moving to Cloudflare R2 or AWS S3 is a settings change. |
 | AI | Claude API, official `@anthropic-ai/sdk` | Structured output for reliable scores; Batch API for bulk imports at half price; prompt caching for repeated job descriptions. |
-| Email | Resend | Free tier and a simple API. Sent through a notification layer so SMS can be added later. |
+| Email | Resend, through its HTTP API (`fetch`, no package) | Free tier and a simple API. Sent by the worker; `EMAIL_DRIVER` picks `resend`, `log` (local work) or `memory` (tests). A notification layer, so SMS can be added later, comes with in-app notifications. |
 | Payments | Paystack subscriptions and webhooks | Naira billing; also covers Ghana, Kenya and South Africa. |
 | CAPTCHA | Cloudflare Turnstile | Free, and less annoying than image puzzles. |
 | Two-step verification | `otplib` (authenticator app codes) | Required for staff. |
@@ -49,6 +49,7 @@ src/
   schemas/          Zod schemas for requests and responses
   middleware/       auth, permissions, errors, rate limits, uploads
   queue/            background job handlers
+  emails/           email templates, in plain text and HTML
   lib/              db client, http errors, logger, storage,
                     email, crypto, passwords, pagination
 prisma/
@@ -94,7 +95,7 @@ The prototype API and its tables were removed in milestone 4.
 - **Sign-up doesn't sign in.** It gives the same answer for a new or a used address (see the rules below), so it can't return tokens; the app calls sign-in next.
 - **One site for the frontend and the API.** In production they need to share a site, such as `app.` and `api.` on one domain: browsers block cookies between unrelated sites, and the refresh cookie would never arrive.
 - **Sessions table:** users can see and sign out their devices, and staff can end any user's sessions.
-- **Email links** (verification, password reset, invitations): single-use random tokens, stored hashed, expiring in 1–48 hours.
+- **Email links** (verification, password reset, invitations): single-use random tokens (32 bytes), stored as SHA-256 hashes in `EmailToken` with the address they were sent to, expiring in 1–48 hours (verification: 24). A newer link doesn't cancel older ones, so a retried send can't break a link already delivered; using one deletes the user's others for the same purpose. A link only works while the account still has the address it went to. Links open frontend pages (`/verify-email?token=...`), which send the token to the API, so opening a link changes nothing by itself and email scanners can't use links up.
 - **Staff:** separate accounts, authenticator code required at every sign-in, sessions limited to 12 hours.
 
 ### Three permission checks
@@ -113,7 +114,8 @@ Job seeker routes only need a signed-in user with a seeker profile, and only eve
 | Forgot password | Always answers "If that email has an account, we've sent a link", whether or not it exists. The link works once and expires after 1 hour. Resetting signs out every device and sends a confirmation email. |
 | Change password | Needs the current password. Signs out every other device and sends a confirmation email. |
 | Change email | Needs the current password. A confirmation link goes to the new address, and the old address gets a notice with a link to undo the change for 7 days. |
-| Sign-up with a used email | Gives the same answer as a new sign-up, and emails the owner of that address instead, so nobody can test which emails are registered. |
+| Sign-up with a used email | Gives the same answer as a new sign-up, and emails the owner of that address instead (at most once an hour), so nobody can test which emails are registered. Never a verification link: confirming an account someone else made with your address would hand it to them. |
+| Email verification | A link is emailed after sign-up; a new one can be asked for once a minute. Required before posting a job or applying, each checked when it's built; signing in works before. |
 | Failed sign-ins | Growing delays after repeated failures for an account or IP address, then a 15-minute lock. The owner is emailed when an account is locked. |
 | Two-step verification | Required for staff, optional for everyone else and recommended for hiring account owners. Setting it up gives 10 single-use recovery codes. Turning it off needs the password and a code. |
 | Security emails | Sent for a password change or reset, an email change, two-step changes, and a sign-in from a new device. |
@@ -441,17 +443,18 @@ Runs in the worker, never during a request. Each screening uses one credit, and 
 
 The worker is a second process from the same codebase (`src/worker.ts`, `npm run worker`). It connects with Neon's direct URL (`DATABASE_URL_UNPOOLED`), because the queue needs features the connection pooler doesn't support. The queue is pg-boss, in its own `pgboss` schema, which it creates and upgrades itself, outside Prisma's migrations.
 
-- Every job is listed in `src/queue/jobs.ts` with the type of its data and its retry settings, and handled in `src/queue/handlers.ts`. Services queue jobs with `sendJob(name, data)`. Job data stays in the database for a while, so it carries ids, not personal data.
+- Every job is listed in `src/queue/jobs.ts` with the type of its data and its retry settings, and handled in `src/queue/handlers.ts`. Services queue jobs with `sendJob(name, data)`, or `sendJobOnce(name, data, { key, seconds })` to skip a job already queued for the same key in that time (pg-boss counts it by the clock: one per minute from :00 to :59). Job data stays in the database for a while, so it carries ids, not personal data.
 - Each attempt is logged. A failed job is retried as its settings say; only the last attempt's failure goes to Sentry, so a job that succeeds on a retry raises no alert.
 - On a stop signal (a deploy, for example), the worker lets running jobs finish for up to 30 seconds before exiting.
 - `system.ping` is a test job: it shows the worker is running jobs.
+- **Emails** are sent only by the worker (`services/account-emails.service.ts`, templates in `src/emails/`). An email job carries the user's id; the worker looks the user up and makes any link when it sends, so the email goes to the account's address at that moment and no usable link sits in the queue's table. Up to 5 more tries over about 15 minutes. An email that is the same at every try carries an idempotency key, so a retry can't send it twice. Jobs so far: `email.verify-address`, `email.sign-up-attempt`.
 
 | Task | When | Notes |
 | --- | --- | --- |
 | Extract CV text | After each upload | Retries 3 times; marks the file failed after that. |
 | AI screening | After text extraction | Retries with increasing delays; refunds the credit on final failure. |
 | Batch screening | After a CV import | Submits a Claude batch, then checks it every few minutes. |
-| Send email | On each notification | Retries on provider errors. |
+| Send email | On each notification | Retries on provider errors, 5 times over about 15 minutes. |
 | Interview reminders | 24 hours and 1 hour before | Scheduled when the interview is booked; cancelled if it moves. |
 | Close expired jobs | Every hour | Moves jobs past their deadline to Expired. |
 | Delete due files | Daily | Removes files past `deleteAfter`. |
@@ -483,7 +486,7 @@ The worker is a second process from the same codebase (`src/worker.ts`, `npm run
 ### Environments
 
 - **Local:** the Neon `dev` branch with its `documents` bucket, email to a test inbox. `npm run check:storage` checks the storage keys.
-- **Production:** Render web service (`npm start`) and worker (`npm run worker`), the Neon `production` branch with its own `documents` bucket. Both need `DATABASE_URL_UNPOOLED`, and `SENTRY_DSN` for alerts. The frontend on the same site as the API (a custom domain), so the refresh cookie works.
+- **Production:** Render web service (`npm start`) and worker (`npm run worker`), the Neon `production` branch with its own `documents` bucket. Both need `DATABASE_URL_UNPOOLED`, and `SENTRY_DSN` for alerts. The worker sends email: `EMAIL_DRIVER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` on a domain verified in Resend. The frontend on the same site as the API (a custom domain), so the refresh cookie works.
 - Migrations run with Neon's direct URL as a release step before the new version starts.
 - Neon's point-in-time restore covers database mistakes; deleted CV files are not recoverable by design.
 
@@ -618,5 +621,7 @@ Confirmed on 22 December 2026.
 | Merging | Each branch is merged into `master` once CI passes on it; pull requests are optional (28 December 2026) | |
 | Refresh tokens | Computed from the session id, a counter, the session's secret and a server key, so none is stored and any old one is recognised (28 December 2026) | One stored row per token issued: catches reuse the same way, but adds a row at every refresh, about 1,000 a month for each active device |
 | Signed-in requests | Each checks its session in the database, so signing out works at once (28 December 2026) | Trusting the 15-minute access token alone: one query fewer per request, but a signed-out device keeps working until its token expires |
+| Sending email | Resend's HTTP API with `fetch`, no package (28 December 2026) | Resend's npm package: the same call, plus a download |
+| Email links | Open a frontend page, which sends the token to the API (28 December 2026) | Links the API acts on when opened: email scanners that open links would confirm addresses or use links up |
 
 Progress, milestone by milestone, is tracked in [PROGRESS.md](PROGRESS.md).
