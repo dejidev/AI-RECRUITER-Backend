@@ -1,0 +1,71 @@
+import { PgBoss, type SendOptions } from "pg-boss";
+import { env } from "../env.js";
+import { QUEUES, type JobData, type JobName } from "../queue/jobs.js";
+import { DB_TIME_LIMITS } from "./db.js";
+import { logger } from "./logger.js";
+import { reportError } from "./sentry.js";
+
+/**
+ * The job queue: pg-boss, in its own `pgboss` schema of our database, which it creates and
+ * upgrades by itself. It uses the direct database URL: Neon's pooler doesn't support all of
+ * what it needs. The API only sends jobs; the worker (src/worker.ts) runs them and does
+ * pg-boss's upkeep.
+ */
+export function createBoss(role: "api" | "worker") {
+  const boss = new PgBoss({
+    connectionString: env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL,
+    schema: "pgboss",
+    application_name: `ai-recruiter-${role}`,
+    instanceName: role,
+    connectionTimeoutMillis: DB_TIME_LIMITS.connectMs,
+    max: role === "worker" ? 10 : 3,
+    // Upkeep (expiring, retrying and deleting old jobs) and schedules run in the worker only.
+    supervise: role === "worker",
+    schedule: role === "worker",
+  });
+  // pg-boss reports problems it recovers from, such as a dropped connection, as events.
+  // Without a listener, Node would treat them as crashes.
+  boss.on("error", (err) => {
+    logger.error({ err }, "Job queue error");
+    reportError(err, { source: `queue-${role}` });
+  });
+  return boss;
+}
+
+/** Creates any missing queue and applies the settings in QUEUES to every queue. */
+export async function prepareQueues(boss: PgBoss) {
+  for (const [name, options] of Object.entries(QUEUES)) {
+    await boss.createQueue(name, options);
+    await boss.updateQueue(name, options);
+  }
+}
+
+let apiQueue: Promise<PgBoss> | undefined;
+
+/** The API's connection to the queue, started on first use. */
+function queue() {
+  apiQueue ??= (async () => {
+    const boss = await createBoss("api").start();
+    await prepareQueues(boss);
+    return boss;
+  })().catch((err: unknown) => {
+    apiQueue = undefined; // try again next time instead of failing forever
+    throw err;
+  });
+  return apiQueue;
+}
+
+/** Queues a job for the worker. Returns the job's id. */
+export async function sendJob<N extends JobName>(name: N, data: JobData[N], options?: SendOptions) {
+  const id = await (await queue()).send(name, data, options);
+  if (!id) throw new Error(`The queue didn't accept the ${name} job`);
+  return id;
+}
+
+/** Stops the API's queue connection, if it was started. */
+export async function stopQueue() {
+  if (!apiQueue) return;
+  const boss = await apiQueue.catch(() => undefined);
+  apiQueue = undefined;
+  await boss?.stop({ graceful: false });
+}

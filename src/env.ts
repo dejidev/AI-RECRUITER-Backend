@@ -2,6 +2,9 @@ import { z } from "zod";
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
+  // The direct (unpooled) URL: used by migrations and the job queue, which need features
+  // Neon's connection pooler doesn't support. Without it, DATABASE_URL is taken to be direct.
+  DATABASE_URL_UNPOOLED: z.string().min(1).optional(),
   JWT_SECRET: z.string().min(32, "must be at least 32 characters"),
   PORT: z.coerce.number().int().default(8080),
   CORS_ORIGINS: z
