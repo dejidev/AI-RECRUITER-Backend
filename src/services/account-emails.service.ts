@@ -1,0 +1,37 @@
+import { signUpAttemptMessage, VERIFY_EMAIL_HOURS, verifyEmailMessage } from "../emails/account.js";
+import { db } from "../lib/db.js";
+import { emailSender } from "../lib/email.js";
+import { createEmailToken } from "./email-tokens.service.js";
+
+/*
+ * The emails about an account, sent by the worker's email jobs (src/queue/handlers.ts).
+ * Each looks the user up when it runs, so it goes to the address the account has then,
+ * and returns what happened, which is kept as the job's output: no address, no link.
+ */
+
+export type EmailOutcome = { sent: true; emailId: string } | { sent: false; reason: string };
+
+/** Emails a new verification link, unless the address is confirmed already. */
+export async function sendVerificationEmail(userId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  if (user.emailVerifiedAt) return { sent: false, reason: "the address is confirmed already" };
+
+  // A new link at each try. No idempotency key: a retry's email differs (another link),
+  // and in the rare case the first try did arrive, both links work.
+  const token = await createEmailToken(user, "verify_email", VERIFY_EMAIL_HOURS);
+  const { id } = await emailSender.send({ to: user.email, ...verifyEmailMessage(token) });
+  return { sent: true, emailId: id };
+}
+
+/** Tells the owner of an address that someone tried to sign up with it. */
+export async function sendSignUpAttemptEmail(userId: string, jobId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  // The same email at each try, so the key stops a retry sending it twice.
+  const { id } = await emailSender.send(
+    { to: user.email, ...signUpAttemptMessage() },
+    { idempotencyKey: `sign-up-attempt/${jobId}` },
+  );
+  return { sent: true, emailId: id };
+}

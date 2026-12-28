@@ -1,4 +1,5 @@
 import type { Job } from "pg-boss";
+import { sendSignUpAttemptEmail, sendVerificationEmail } from "../services/account-emails.service.js";
 import type { JobData, JobName } from "./jobs.js";
 
 /** Does one job. What it returns is saved as the job's output. */
@@ -13,4 +14,6 @@ export const handlers: { [N in JobName]: Handler<N> } = {
     if (job.data.fail) throw new Error(`Ping ${job.id} failed on purpose`);
     return { pong: job.data.message };
   },
+  "email.verify-address": (job) => sendVerificationEmail(job.data.userId),
+  "email.sign-up-attempt": (job) => sendSignUpAttemptEmail(job.data.userId, job.id),
 };

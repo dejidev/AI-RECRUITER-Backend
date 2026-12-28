@@ -62,6 +62,18 @@ export async function sendJob<N extends JobName>(name: N, data: JobData[N], opti
   return id;
 }
 
+/**
+ * Queues a job unless one with the same key was queued in the last `seconds`, such as one
+ * email per user per hour. Returns the job's id, or null if it was skipped.
+ */
+export async function sendJobOnce<N extends JobName>(
+  name: N,
+  data: JobData[N],
+  { key, seconds }: { key: string; seconds: number },
+): Promise<string | null> {
+  return (await queue()).sendThrottled(name, data, null, seconds, key);
+}
+
 /** Stops the API's queue connection, if it was started. */
 export async function stopQueue() {
   if (!apiQueue) return;

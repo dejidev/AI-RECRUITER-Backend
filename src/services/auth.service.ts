@@ -3,6 +3,8 @@ import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
+import { sendJobOnce } from "../lib/queue.js";
+import { reportError } from "../lib/sentry.js";
 import {
   type AccessClaims,
   makeRefreshToken,
@@ -31,22 +33,50 @@ export interface SignedIn extends Tokens {
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const sessionExpiry = (from = new Date()) => new Date(from.getTime() + SESSION_DAYS * DAY_MS);
 
+/** At most one verification email a minute per account, from sign-up or asking again. */
+export const VERIFY_EMAIL_EVERY_SECONDS = 60;
+/** At most one "someone tried to sign up with your address" email an hour per account. */
+export const SIGN_UP_NOTICE_EVERY_SECONDS = 60 * 60;
+
 /**
- * Creates an account, unless the address already has one. Either way the caller gives
- * the same answer, so nobody can use sign-up to find out who has an account.
+ * Creates an account and emails a link to confirm the address. If the address already has
+ * an account, that account is left alone and its owner is told instead. Either way the
+ * caller gives the same answer, so nobody can use sign-up to find out who has an account.
  */
 export async function signUp(input: { name: string; email: string; password: string }): Promise<void> {
   // Hashing comes first in both cases, so both take as long.
   const passwordHash = await hashPassword(input.password);
+  let created: { id: string } | null = null;
   try {
-    await db.user.create({ data: { name: input.name, email: input.email, passwordHash } });
+    created = await db.user.create({ data: { name: input.name, email: input.email, passwordHash }, select: { id: true } });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      // The address is taken. Nothing changes on that account; milestone 9 emails its
-      // owner instead.
-      return;
-    }
-    throw err;
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+  }
+
+  if (created) {
+    const userId = created.id;
+    await queueEmail(() => sendJobOnce("email.verify-address", { userId }, { key: userId, seconds: VERIFY_EMAIL_EVERY_SECONDS }));
+    return;
+  }
+  // Never a verification link here: confirming an account someone else made with your
+  // address would hand it to them. Its owner can sign in, or reset the password.
+  const owner = await db.user.findUnique({ where: { email: input.email }, select: { id: true } });
+  if (owner) {
+    const userId = owner.id;
+    await queueEmail(() => sendJobOnce("email.sign-up-attempt", { userId }, { key: userId, seconds: SIGN_UP_NOTICE_EVERY_SECONDS }));
+  }
+}
+
+/**
+ * Queues an email for sign-up. If the queue fails, sign-up still succeeds: the account
+ * exists and the email can be asked for again, so the failure is logged and reported.
+ */
+async function queueEmail(send: () => Promise<unknown>) {
+  try {
+    await send();
+  } catch (err) {
+    logger.error({ err }, "Could not queue a sign-up email");
+    reportError(err, { source: "sign-up" });
   }
 }
 

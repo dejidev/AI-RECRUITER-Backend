@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { app } from "../src/app.js";
+import { stopQueue } from "../src/lib/queue.js";
 
 /** Starts the real app on a free port. */
 export function startApi() {
   const server = app.listen(0);
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
-  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  // Sign-up queues emails, which opens the API's queue connection: stop it too, or the
+  // test file never exits.
+  const close = async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await stopQueue();
+  };
   return { base, close };
 }
 

@@ -8,11 +8,22 @@ import type { QueueOptions } from "pg-boss";
 export interface JobData {
   /** Proves the worker runs jobs: answers with the message. `fail: true` makes it throw. */
   "system.ping": { message: string; fail?: boolean };
+  /** Emails a link to confirm the user's current address, unless it is confirmed already. */
+  "email.verify-address": { userId: string };
+  /** Tells an account's owner that someone tried to sign up with their address. */
+  "email.sign-up-attempt": { userId: string };
 }
 
 export type JobName = keyof JobData;
 
 /** How each job is retried and kept. pg-boss's defaults fill in anything left out. */
+const DAY = 24 * 60 * 60;
+
+/** Emails: up to 5 more tries over about 15 minutes, for an email provider that is down for a while. */
+const EMAIL: QueueOptions = { retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 120, deleteAfterSeconds: DAY };
+
 export const QUEUES: { [N in JobName]: QueueOptions } = {
-  "system.ping": { retryLimit: 1, retryDelay: 1, expireInSeconds: 60, deleteAfterSeconds: 24 * 60 * 60 },
+  "system.ping": { retryLimit: 1, retryDelay: 1, expireInSeconds: 60, deleteAfterSeconds: DAY },
+  "email.verify-address": EMAIL,
+  "email.sign-up-attempt": EMAIL,
 };

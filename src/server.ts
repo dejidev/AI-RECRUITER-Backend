@@ -2,6 +2,7 @@ import { app } from "./app.js";
 import { env } from "./env.js";
 import { db } from "./lib/db.js";
 import { logger } from "./lib/logger.js";
+import { stopQueue } from "./lib/queue.js";
 import { flushSentry, initSentry } from "./lib/sentry.js";
 
 // Normally already done by `--import ./dist/instrument.js`; this covers a start without it.
@@ -20,6 +21,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     logger.info(`${signal} received, shutting down`);
     server.close(async () => {
+      await stopQueue();
       await db.$disconnect();
       await flushSentry();
     });
