@@ -2,29 +2,30 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 7, job queue and worker
+## Current: milestone 8, sign-up and sign-in
 
-Branch: `milestone-7-job-queue`, from `master`.
+Branch: `milestone-8-sign-in`, from `master`.
 
-**Done when:** a test job runs in the worker, and the app runs with or without Sentry.
+**Done when:** refresh-token rotation and reuse detection are tested.
 
 Decisions for this milestone:
 
-- **pg-boss**, as planned: the queue lives in the Postgres we already have, in its own `pgboss` schema, which pg-boss creates and upgrades itself, so it stays out of Prisma's migrations. About 8 MB to install.
-- **The worker is a second process from the same code** (`src/worker.ts`). It connects with the direct database URL, because the queue needs features Neon's connection pooler doesn't support. The API only sends jobs.
-- **Sentry through the official `@sentry/node`** (chosen 28 December 2026; about 60 MB unpacked). Off unless `SENTRY_DSN` is set, so no Sentry account is needed yet. Errors only, with no performance tracing unless turned on (Sentry's free plan has small quotas). No request headers, bodies, cookies or IP addresses are sent, matching the rules for logs.
+- **Sign-up doesn't sign you in.** It gives the same answer whether the email is new or already has an account, as the security rules require, so it can't return tokens; the app signs in next. Emailing the owner of a used address comes with email sending in milestone 9.
+- **Signing in before the email is verified is allowed for now.** Verification arrives in milestone 9, which decides what an unverified account can't do.
+- **Refresh tokens are worked out, not stored.** Each one is computed from the session id, a counter that goes up at every refresh, a random value kept with the session, and a key derived from `JWT_SECRET`. The database never holds a usable token, as planned, and the server can still recognise an old token, so a reused one is caught however old it is, without keeping every token ever issued.
+- **Two refreshes at the same moment are not theft.** Two browser tabs can refresh with the same token at once. Within 10 seconds of a refresh, the previous token gets the same new token back instead of ending every session.
+- **Signing out takes effect at once.** Every signed-in request checks that its session still exists and that the account is active (one database query), so a signed-out device, or a suspended account, can't keep using a 15-minute access token.
+- **The refresh cookie is `SameSite=Strict`, sent only to `/v1/auth/refresh`.** In production the frontend and the API need to share a site (for example `app.` and `api.` on one domain), because browsers block cookies between unrelated sites.
+- **`jsonwebtoken`**, already installed, signs the access tokens (HS256 only).
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Database time limits for the API: stop waiting for a connection after a set time, and stop queries that run too long | Done | `lib/db.ts`: 60 seconds to connect and 30 for each query (`DB_TIME_LIMITS`), so a database outage gives an error instead of requests that hang. Both are generous because on a slow internet connection connecting took 20 to 45 seconds; next to Neon it takes well under a second. The app keeps the query limit itself: Neon's connection pooler silently ignores `statement_timeout` sent when connecting, and refuses it in `options` (both tried on 28 December 2026). A connection whose query timed out is closed, not reused (checked in `pg-pool`). New `test/db-limits.test.ts`: a slow query fails at the limit and the next one works; connecting to an address with nothing on it fails at the limit. Checked by CI: locally, tests kept failing on connecting, from a very slow internet connection that day. |
-| 2. Sentry: report unexpected API errors and crashes; off without `SENTRY_DSN` | Done | `@sentry/node` 11.29 (about 4 minutes to install on a slow connection; 0 vulnerabilities). `lib/sentry.ts` and `src/instrument.ts`, loaded first with `node --import` by `npm start` and `npm run dev` (`server.ts` also starts it, in case). The error handler reports 5xx errors with the request id; 4xx answers aren't reported. Sentry's own Express capture is off: it guesses the status from the error, so it would report validation errors as crashes. **Privacy:** Sentry 11 collects headers, cookies, bodies, query strings, user details, local variables, database values, job data and AI prompts by default; all are off (`DATA_COLLECTION`), and `scrubEvent` strips whatever request or user data remains. Settings: `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` (0 by default). New `test/sentry.test.ts` starts the real server against a fake Sentry server: with a DSN, a 500 arrives with its request id and none of the email, cookie or query values sent with it, and a 404 isn't reported; without one, the app answers as usual. Turning Sentry's Express capture back on, or removing both privacy layers, each failed a test. 62 tests pass. |
-| 3. Queue module: pg-boss on the direct URL, one list of job names and their data, sending jobs from services | Done | pg-boss 12.43 (9 packages, 0 vulnerabilities; shares one `pg` with Prisma). `queue/jobs.ts` lists every job and its data type (`JobData`) and retry settings (`QUEUES`); the first is `system.ping`, a test job. `lib/queue.ts`: `createBoss()` on `DATABASE_URL_UNPOOLED` (new optional setting; falls back to `DATABASE_URL`), in the `pgboss` schema, with the same 60-second connect limit; upkeep and schedules only in the worker. `sendJob(name, data)` is typed by `JobData`, and starts the API's queue connection on first use. `prepareQueues()` creates missing queues and puts back the settings from `QUEUES`, since pg-boss only applies them when a queue is first created. Queue errors (such as a dropped connection) are logged and sent to Sentry instead of crashing the process. New `test/queue.test.ts`: a sent job is stored with its data and settings; changed settings are put back. Skipping the update failed a test. 64 tests pass. |
-| 4. Worker process: runs the job handlers, retries, reports final failures to Sentry, stops cleanly | Done | The "done when" test passes. `src/worker.ts` (`npm run worker`, `npm run dev:worker`): starts the queue (5 tries, for a slow or briefly unreachable database), puts back the queue settings, and runs every handler in `queue/handlers.ts`. `queue/run-job.ts` logs each attempt; a failure goes back to the queue to be retried, and only the last attempt's failure goes to Sentry, tagged with the job's name and id. On SIGINT or SIGTERM it lets running jobs finish (up to 30 seconds), then exits. New `test/worker.test.ts` starts the real worker as its own process: a test job runs and its answer is saved; a failing job is retried once, then fails, with exactly one Sentry report; and it stops cleanly when asked (Linux only, so checked in CI: Windows can't send SIGTERM). Reporting every failed attempt, or swallowing a failure, each failed a test. The fake Sentry server moved to `test/fake-sentry.ts`, shared with the Sentry test. 66 tests pass locally, 1 skipped. |
-| 5. Docs: plan, README, settings examples | Done | README: phase 1 done, milestone 8 next; what's built; job queue and error alerts in the stack; `npm run worker` and `npm run dev:worker`; `worker.ts`, `instrument.ts` and `queue/` in the folder list. Plan: Sentry and its privacy settings, how background jobs work (job list, retries, final failures to Sentry, stopping), database time limits, the worker's settings in production, and decision rows for Sentry and merging without pull requests. `.env.example` has the Sentry settings (task 2) and says the queue uses `DATABASE_URL_UNPOOLED` (task 3). |
-
-All tasks are done. The "done when" test holds: a test job runs in the worker (`test/worker.test.ts`), and the app runs with or without Sentry (`test/sentry.test.ts`). CI passed on the branch with all 67 tests, including the clean stop, which only runs on Linux.
-
-**Next:** merge into `master`, then milestone 8: sign-up, sign-in, access and refresh tokens, sign-out, `GET`/`PATCH /me`.
+| 1. User and Session tables | To do | |
+| 2. Tokens: access tokens (15 minutes) and refresh tokens (30 days, a new one at each use) | To do | |
+| 3. `POST /v1/auth/sign-up` and `/sign-in`, with their API docs | To do | |
+| 4. Sign-in check for routes, `GET /v1/me` and `PATCH /v1/me` | To do | |
+| 5. `POST /v1/auth/refresh` with reuse detection, and `/sign-out` | To do | |
+| 6. Docs: plan, README, settings examples | To do | |
 
 ## Notes for later
 
@@ -35,6 +36,18 @@ All tasks are done. The "done when" test holds: a test job runs in the worker (`
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 7, job queue and worker
+
+Merged into `master` on 28 December 2026; CI then passed on `master` with all 67 tests. The "done when" test held: a test job runs in the worker (`test/worker.test.ts`), and the app runs with or without Sentry (`test/sentry.test.ts`).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Database time limits | Done | `lib/db.ts`: 60 seconds to connect and 30 for each query, so an outage gives errors instead of requests that hang. Neon's pooler ignores the database's own `statement_timeout`, so the app keeps them. |
+| 2. Sentry | Done | `@sentry/node` 11, off without `SENTRY_DSN`. Only unexpected errors, tagged with the request id; Sentry 11's default collection of headers, cookies, bodies, query strings and user details is turned off, and a test checks none reach it. |
+| 3. Queue module | Done | pg-boss 12 in its own `pgboss` schema, on the direct URL. `queue/jobs.ts` lists every job with its data type and retry settings; `sendJob` sends them. |
+| 4. Worker process | Done | `src/worker.ts` (`npm run worker`): retries, logs each attempt, reports only a job's last failure to Sentry, lets running jobs finish for up to 30 seconds when stopped. |
+| 5. Docs | Done | Plan and README describe the queue, the worker, Sentry and the time limits. |
 
 ### Milestone 6, file storage
 
