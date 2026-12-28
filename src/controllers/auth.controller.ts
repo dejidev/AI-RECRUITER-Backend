@@ -1,4 +1,5 @@
 import type { Request, RequestHandler, Response } from "express";
+import { requireCaptcha } from "../lib/captcha.js";
 import { HttpError } from "../lib/http.js";
 import { ACCESS_TOKEN_SECONDS, SESSION_DAYS } from "../lib/tokens.js";
 import { authOf } from "../middleware/auth.js";
@@ -53,7 +54,10 @@ const accessToken = (token: string) => ({
 });
 
 export const signUp: RequestHandler = async (req, res) => {
-  await authService.signUp(signUpBody.parse(req.body));
+  const { captchaToken, ...input } = signUpBody.parse(req.body);
+  // Before anything else, so a bot never reaches the password checks or the database.
+  await requireCaptcha(captchaToken, req.ip);
+  await authService.signUp(input);
   res.status(202).json({ message: SIGN_UP_MESSAGE });
 };
 

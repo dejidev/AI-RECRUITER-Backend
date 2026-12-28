@@ -19,7 +19,10 @@ const description = `Backend for AI Recruiter.
   ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}). \`nextCursor\` is \`null\` on the last page.
 - **Signing in** returns an access token: send it as \`Authorization: Bearer <token>\`. It lasts
   15 minutes; \`POST /v1/auth/refresh\` gets a new one with the refresh token cookie. Call the
-  API with \`credentials: "include"\` so browsers keep and send that cookie.`;
+  API with \`credentials: "include"\` so browsers keep and send that cookie.
+- **Forms open to anyone** (sign-up) need a Cloudflare Turnstile CAPTCHA: put the widget on the
+  form and send its token as \`captchaToken\`. A refused token is \`CAPTCHA_FAILED\`: reset the
+  widget so the person can try again.`;
 
 /** What GET /health returns. The route itself is in app.ts. */
 export const healthBody = z.object({ status: z.literal("ok") });

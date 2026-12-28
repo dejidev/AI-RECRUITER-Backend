@@ -44,6 +44,15 @@ const schema = z.object({
     .default("https://api.resend.com")
     .transform((s) => s.replace(/\/+$/, "")),
 
+  // CAPTCHA on sign-up and forgot-password: "turnstile" checks it with Cloudflare Turnstile,
+  // "off" lets every request through, for local work and tests. Required, so production
+  // can't quietly run without it.
+  CAPTCHA_DRIVER: z.enum(["turnstile", "off"]),
+  // The widget's secret key: Cloudflare dashboard > Turnstile > the widget > Settings.
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  // Only changed by tests, which stand in for Turnstile with a local server.
+  TURNSTILE_VERIFY_URL: z.url().default("https://challenges.cloudflare.com/turnstile/v0/siteverify"),
+
   // New passwords are checked against Have I Been Pwned's list of breached passwords. "off"
   // is for tests, which replace the service with a local one where they need it.
   BREACH_CHECK: z.enum(["on", "off"]).default("on"),
@@ -75,15 +84,23 @@ function emailSettings(e: z.infer<typeof schema>, ctx: z.RefinementCtx) {
   return { driver: "resend" as const, from, apiKey, baseUrl: e.RESEND_BASE_URL };
 }
 
-/**
- * Adds `storage` and `email`, the checked settings for each, so code never reads half a
- * configuration.
- */
-const withServices = schema.transform((e, ctx) => {
-  const email = emailSettings(e, ctx);
-  if (e.STORAGE_DRIVER === "memory") {
-    return email ? { ...e, email, storage: { driver: "memory" as const } } : z.NEVER;
+/** The checked CAPTCHA settings: Turnstile needs its secret key. */
+function captchaSettings(e: z.infer<typeof schema>, ctx: z.RefinementCtx) {
+  if (e.CAPTCHA_DRIVER === "off") return { driver: "off" as const };
+  if (!e.TURNSTILE_SECRET_KEY) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["TURNSTILE_SECRET_KEY"],
+      message: "required when CAPTCHA_DRIVER=turnstile",
+    });
+    return null;
   }
+  return { driver: "turnstile" as const, secretKey: e.TURNSTILE_SECRET_KEY, verifyUrl: e.TURNSTILE_VERIFY_URL };
+}
+
+/** The checked storage settings: S3 needs a bucket, where it is, and keys. */
+function storageSettings(e: z.infer<typeof schema>, ctx: z.RefinementCtx) {
+  if (e.STORAGE_DRIVER === "memory") return { driver: "memory" as const };
 
   const settings = {
     STORAGE_BUCKET: e.STORAGE_BUCKET,
@@ -98,10 +115,21 @@ const withServices = schema.transform((e, ctx) => {
     for (const [name, value] of Object.entries(settings)) {
       if (!value) ctx.addIssue({ code: "custom", path: [name], message: "required when STORAGE_DRIVER=s3" });
     }
-    return z.NEVER;
+    return null;
   }
-  if (!email) return z.NEVER;
-  return { ...e, email, storage: { driver: "s3" as const, bucket, endpoint, region, accessKeyId, secretAccessKey } };
+  return { driver: "s3" as const, bucket, endpoint, region, accessKeyId, secretAccessKey };
+}
+
+/**
+ * Adds `email`, `captcha` and `storage`, the checked settings for each, so code never reads
+ * half a configuration. Every problem is listed at once.
+ */
+const withServices = schema.transform((e, ctx) => {
+  const email = emailSettings(e, ctx);
+  const captcha = captchaSettings(e, ctx);
+  const storage = storageSettings(e, ctx);
+  if (!email || !captcha || !storage) return z.NEVER;
+  return { ...e, email, captcha, storage };
 });
 
 const parsed = withServices.safeParse(process.env);

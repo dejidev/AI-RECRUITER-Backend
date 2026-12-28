@@ -12,6 +12,7 @@ export const ERROR_CODES = [
   "ACCOUNT_DISABLED",
   "INVALID_TOKEN",
   "EMAIL_ALREADY_VERIFIED",
+  "CAPTCHA_FAILED",
   "FORBIDDEN",
   "NOT_FOUND",
   "CONFLICT",
@@ -22,6 +23,7 @@ export const ERROR_CODES = [
   "UNSUPPORTED_MEDIA_TYPE",
   "RATE_LIMITED",
   "INTERNAL_ERROR",
+  "SERVICE_UNAVAILABLE",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

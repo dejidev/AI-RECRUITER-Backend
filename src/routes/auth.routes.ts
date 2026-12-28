@@ -53,10 +53,11 @@ export const authPaths: ZodOpenApiPathsObject = {
         ),
         400: errorResponse(
           "SignUpInvalid",
-          "The request is invalid: `VALIDATION_FAILED` or `INVALID_JSON`, with `details` listing the fields that are wrong. A password that breaks a rule is refused on the `password` field, the same way whether or not the email has an account.",
+          "The request is invalid: `VALIDATION_FAILED` or `INVALID_JSON`, with `details` listing the fields that are wrong. A password that breaks a rule is refused on the `password` field, the same way whether or not the email has an account. A missing, forged, used or expired CAPTCHA token is `CAPTCHA_FAILED`: reset the widget and try again.",
         ),
         429: errorResponses.rateLimited,
         500: errorResponses.internalError,
+        503: errorResponses.captchaUnavailable,
       },
     },
   },

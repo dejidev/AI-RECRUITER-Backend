@@ -20,7 +20,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Password rules: the breach check and the email's name, on sign-up | Done | `lib/breach-check.ts` calls Have I Been Pwned with `fetch`; `services/passwords.service.ts` holds the rules, for reset and change to reuse. Sign-up checks them before anything else, so the answer is the same whether or not the email has an account. `test/passwords.test.ts` replaces Have I Been Pwned with a server on this machine. |
-| 2. Turnstile on sign-up | To do | |
+| 2. Turnstile on sign-up | Done | `lib/captcha.ts` asks Cloudflare with `fetch`. Sign-up checks the optional `captchaToken` first: missing or forged is `400 CAPTCHA_FAILED`, Cloudflare unreachable is `503 SERVICE_UNAVAILABLE`. `CAPTCHA_DRIVER` is required and `turnstile` needs `TURNSTILE_SECRET_KEY`; local `.env`, tests and CI use `off`. `test/captcha.test.ts` replaces Turnstile with a server on this machine. |
 | 3. Forgot and reset password, with the confirmation email | To do | |
 | 4. Change password | To do | |
 | 5. Sign-in lockout: growing waits, a 15-minute lock, the owner emailed | To do | |

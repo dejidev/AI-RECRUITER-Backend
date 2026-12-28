@@ -25,7 +25,18 @@ export const newPassword = z
       "10 to 128 characters. Refused if it has appeared in a data breach (checked with Have I Been Pwned, which never sees the password) or contains the part of the email before the @.",
   });
 
-export const signUpBody = z.strictObject({ name, email, password: newPassword });
+/** The token from the Cloudflare Turnstile widget on the form. */
+export const captchaToken = z
+  .string()
+  .min(1, "is required")
+  .max(2048, "must be 2048 characters or fewer")
+  .optional()
+  .meta({
+    description:
+      "The token from the Cloudflare Turnstile widget on the form. Required whenever the server checks CAPTCHAs, as it does in production. A token works once, within 5 minutes.",
+  });
+
+export const signUpBody = z.strictObject({ name, email, password: newPassword, captchaToken });
 
 export const signInBody = z.strictObject({
   email,

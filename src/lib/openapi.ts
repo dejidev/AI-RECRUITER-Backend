@@ -29,6 +29,10 @@ export function errorResponse(id: string, description: string): ZodOpenApiRespon
 
 /** The error responses most routes share. Routes add their own for other codes. */
 export const errorResponses = {
+  captchaUnavailable: errorResponse(
+    "CaptchaUnavailable",
+    "The CAPTCHA can't be checked right now, because Cloudflare can't be reached: `SERVICE_UNAVAILABLE`. Try again in a minute.",
+  ),
   validationFailed: errorResponse(
     "ValidationFailed",
     "The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.",
