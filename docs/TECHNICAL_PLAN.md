@@ -89,8 +89,10 @@ The prototype API and its tables were removed in milestone 4.
 
 ### Sessions
 
-- **Access token:** a JWT valid for 15 minutes, sent as `Authorization: Bearer`. It holds the user id, the session id and whether the user is staff.
-- **Refresh token:** a random value valid for 30 days, in an `httpOnly`, `Secure` cookie that only the refresh endpoint reads. Only its hash is stored. Each use replaces it with a new one; reusing an old one ends every session for that user, because it means the token was stolen.
+- **Access token:** a JWT valid for 15 minutes, sent as `Authorization: Bearer`. It holds the user id, the session id and whether the user is staff. Every signed-in request also checks, in one query, that its session still exists and the account is active, so signing out or suspending an account works at once (`middleware/auth.ts`).
+- **Refresh token:** valid for 30 days from the last refresh, in an `httpOnly`, `Secure`, `SameSite=Strict` cookie that browsers send only to `POST /v1/auth/refresh`. Each use replaces it with a new one; reusing an old one ends every session for that user, because it means the token was copied. The token is computed from the session id, a counter that goes up at each refresh, the session's random secret and a key derived from `JWT_SECRET` (`lib/tokens.ts`), so the database holds nothing that works as a token, yet the server recognises any old one, however old. Within 10 seconds of a refresh the previous token gets the same new token back, so two tabs refreshing at once aren't taken for theft.
+- **Sign-up doesn't sign in.** It gives the same answer for a new or a used address (see the rules below), so it can't return tokens; the app calls sign-in next.
+- **One site for the frontend and the API.** In production they need to share a site, such as `app.` and `api.` on one domain: browsers block cookies between unrelated sites, and the refresh cookie would never arrive.
 - **Sessions table:** users can see and sign out their devices, and staff can end any user's sessions.
 - **Email links** (verification, password reset, invitations): single-use random tokens, stored hashed, expiring in 1–48 hours.
 - **Staff:** separate accounts, authenticator code required at every sign-in, sessions limited to 12 hours.
@@ -481,7 +483,7 @@ The worker is a second process from the same codebase (`src/worker.ts`, `npm run
 ### Environments
 
 - **Local:** the Neon `dev` branch with its `documents` bucket, email to a test inbox. `npm run check:storage` checks the storage keys.
-- **Production:** Render web service (`npm start`) and worker (`npm run worker`), the Neon `production` branch with its own `documents` bucket. Both need `DATABASE_URL_UNPOOLED`, and `SENTRY_DSN` for alerts.
+- **Production:** Render web service (`npm start`) and worker (`npm run worker`), the Neon `production` branch with its own `documents` bucket. Both need `DATABASE_URL_UNPOOLED`, and `SENTRY_DSN` for alerts. The frontend on the same site as the API (a custom domain), so the refresh cookie works.
 - Migrations run with Neon's direct URL as a release step before the new version starts.
 - Neon's point-in-time restore covers database mistakes; deleted CV files are not recoverable by design.
 
@@ -614,5 +616,7 @@ Confirmed on 22 December 2026.
 | CI database | A short-lived Neon branch per run, with an empty database (27 December 2026) | A Postgres container in GitHub Actions: no API key needed, but not the same service as production |
 | Error alerts | The official `@sentry/node` package, with personal data collection turned off (28 December 2026) | Sending errors to Sentry's HTTP API from our own small sender, if the package's 60 MB becomes a problem |
 | Merging | Each branch is merged into `master` once CI passes on it; pull requests are optional (28 December 2026) | |
+| Refresh tokens | Computed from the session id, a counter, the session's secret and a server key, so none is stored and any old one is recognised (28 December 2026) | One stored row per token issued: catches reuse the same way, but adds a row at every refresh, about 1,000 a month for each active device |
+| Signed-in requests | Each checks its session in the database, so signing out works at once (28 December 2026) | Trusting the 15-minute access token alone: one query fewer per request, but a signed-out device keeps working until its token expires |
 
 Progress, milestone by milestone, is tracked in [PROGRESS.md](PROGRESS.md).
