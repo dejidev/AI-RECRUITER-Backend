@@ -57,6 +57,18 @@ export const verifyEmailBody = z.strictObject({
 
 export const RESEND_MESSAGE = "A new link is on its way. It expires in 24 hours.";
 
+export const forgotPasswordBody = z.strictObject({ email, captchaToken });
+
+export const FORGOT_PASSWORD_MESSAGE =
+  "If an account uses this email address, a link to set a new password is on its way. It expires in 1 hour.";
+
+export const resetPasswordBody = z.strictObject({
+  token: z.string().min(1, "is required").max(256, "is too long").meta({
+    description: "The `token` from the link in the email: `<FRONTEND_URL>/reset-password?token=...`.",
+  }),
+  password: newPassword,
+});
+
 /** A new access token. The refresh token comes separately, in a cookie. */
 export const accessTokenBody = z
   .strictObject({

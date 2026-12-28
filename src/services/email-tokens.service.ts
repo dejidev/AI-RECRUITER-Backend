@@ -31,6 +31,28 @@ export async function createEmailToken(
 }
 
 /**
+ * The token's row if it works: not unknown, for another purpose, expired, used, or sent to
+ * an address the account no longer has.
+ */
+async function usableToken(token: string, purpose: EmailTokenPurpose) {
+  const row = await db.emailToken.findUnique({
+    where: { tokenHash: hashLinkToken(token) },
+    select: { tokenHash: true, userId: true, purpose: true, email: true, expiresAt: true, user: { select: { email: true } } },
+  });
+  if (!row || row.purpose !== purpose || row.expiresAt <= new Date() || row.user.email !== row.email) return null;
+  return row;
+}
+
+/** Whose a token is, without using it: null if it wouldn't work (see useEmailToken). */
+export async function peekEmailToken(
+  token: string,
+  purpose: EmailTokenPurpose,
+): Promise<{ userId: string; email: string } | null> {
+  const row = await usableToken(token, purpose);
+  return row && { userId: row.userId, email: row.email };
+}
+
+/**
  * Uses a token: returns whose it is and the address it was sent to, or null if it is
  * unknown, for another purpose, expired, already used, or the account's address has
  * changed since it was sent. Each token works once, even if used twice at the same moment.
@@ -39,11 +61,8 @@ export async function useEmailToken(
   token: string,
   purpose: EmailTokenPurpose,
 ): Promise<{ userId: string; email: string } | null> {
-  const row = await db.emailToken.findUnique({
-    where: { tokenHash: hashLinkToken(token) },
-    select: { tokenHash: true, userId: true, purpose: true, email: true, expiresAt: true, user: { select: { email: true } } },
-  });
-  if (!row || row.purpose !== purpose || row.expiresAt <= new Date() || row.user.email !== row.email) return null;
+  const row = await usableToken(token, purpose);
+  if (!row) return null;
 
   // Whoever deletes it first has used it.
   const { count } = await db.emailToken.deleteMany({ where: { tokenHash: row.tokenHash } });

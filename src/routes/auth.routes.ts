@@ -7,6 +7,8 @@ import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
 import {
   accessTokenBody,
+  forgotPasswordBody,
+  resetPasswordBody,
   signedInBody,
   signInBody,
   messageBody,
@@ -25,6 +27,9 @@ authRouter.post("/sign-out", requireAuth, auth.signOut);
 authRouter.post("/verify-email", limit(30, 15), auth.verifyEmail);
 // Each account can also ask only once a minute (the service checks).
 authRouter.post("/verify-email/resend", limit(10, 60), requireAuth, auth.resendVerificationEmail);
+// Each account also gets at most one reset email a minute (the service checks).
+authRouter.post("/forgot-password", limit(10, 60), auth.forgotPassword);
+authRouter.post("/reset-password", limit(30, 15), auth.resetPassword);
 
 const json = (schema: z.ZodType) => ({ content: { "application/json": { schema } } });
 
@@ -139,6 +144,43 @@ When the token is refused (\`401\` or \`403\`), the cookie is removed.`,
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
         409: errorResponse("EmailAlreadyVerified", "The address is confirmed already: `EMAIL_ALREADY_VERIFIED`."),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/auth/forgot-password": {
+    post: {
+      tags: ["Auth"],
+      summary: "Ask for a password reset link",
+      description:
+        "Emails a link to set a new password, if the address has an account. Gives the same answer either way, so nobody can use it to find out who has an account. At most one email a minute per account; asking again sooner gets the same answer and sends nothing.",
+      requestBody: { required: true, ...json(forgotPasswordBody) },
+      responses: {
+        202: jsonResponse("Accepted. If the address has an account, the email is on its way.", messageBody),
+        400: errorResponse(
+          "ForgotPasswordInvalid",
+          "The request is invalid (`VALIDATION_FAILED` or `INVALID_JSON`), or the CAPTCHA token is missing, forged, used or expired (`CAPTCHA_FAILED`).",
+        ),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+        503: errorResponses.captchaUnavailable,
+      },
+    },
+  },
+  "/v1/auth/reset-password": {
+    post: {
+      tags: ["Auth"],
+      summary: "Set a new password with a reset link",
+      description:
+        "The link in the reset email opens the frontend's `/reset-password` page, which sends its `token` here with the new password. Each link works once, for 1 hour. Every device is signed out, the address counts as confirmed, and the owner gets an email saying the password changed. It doesn't sign in: call sign-in next.",
+      requestBody: { required: true, ...json(resetPasswordBody) },
+      responses: {
+        204: { description: "The password is changed and every session has ended.", headers: requestIdHeaders },
+        400: errorResponse(
+          "ResetPasswordRefused",
+          "The password breaks a rule (`VALIDATION_FAILED` on `password`; the link still works, so ask for another password), or the link is unknown, used or expired (`INVALID_TOKEN`): ask for a new one.",
+        ),
         429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },

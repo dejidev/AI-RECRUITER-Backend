@@ -89,6 +89,7 @@ model Session {
 /// What an email link is for. Password resets and email changes add theirs later.
 enum EmailTokenPurpose {
   verify_email
+  reset_password
 }
 
 /// A single-use link sent by email (src/services/email-tokens.service.ts). Using one

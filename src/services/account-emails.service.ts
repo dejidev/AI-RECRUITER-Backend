@@ -1,4 +1,11 @@
-import { signUpAttemptMessage, VERIFY_EMAIL_HOURS, verifyEmailMessage } from "../emails/account.js";
+import {
+  passwordChangedMessage,
+  RESET_PASSWORD_HOURS,
+  resetPasswordMessage,
+  signUpAttemptMessage,
+  VERIFY_EMAIL_HOURS,
+  verifyEmailMessage,
+} from "../emails/account.js";
 import { db } from "../lib/db.js";
 import { emailSender } from "../lib/email.js";
 import { createEmailToken } from "./email-tokens.service.js";
@@ -32,6 +39,31 @@ export async function sendSignUpAttemptEmail(userId: string, jobId: string): Pro
   const { id } = await emailSender.send(
     { to: user.email, ...signUpAttemptMessage() },
     { idempotencyKey: `sign-up-attempt/${jobId}` },
+  );
+  return { sent: true, emailId: id };
+}
+
+/** Emails a link to set a new password. */
+export async function sendPasswordResetEmail(userId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  // A new link at each try, as for verification.
+  const token = await createEmailToken(user, "reset_password", RESET_PASSWORD_HOURS);
+  const { id } = await emailSender.send({ to: user.email, ...resetPasswordMessage(token) });
+  return { sent: true, emailId: id };
+}
+
+/** Tells the owner that the password was reset or changed. */
+export async function sendPasswordChangedEmail(
+  userId: string,
+  how: "reset" | "change",
+  jobId: string,
+): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  const { id } = await emailSender.send(
+    { to: user.email, ...passwordChangedMessage(how) },
+    { idempotencyKey: `password-changed/${jobId}` },
   );
   return { sent: true, emailId: id };
 }

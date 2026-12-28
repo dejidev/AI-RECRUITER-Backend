@@ -12,6 +12,10 @@ export interface JobData {
   "email.verify-address": { userId: string };
   /** Tells an account's owner that someone tried to sign up with their address. */
   "email.sign-up-attempt": { userId: string };
+  /** Emails a link to set a new password. */
+  "email.password-reset": { userId: string };
+  /** Tells an account's owner that its password was reset or changed. */
+  "email.password-changed": { userId: string; how: "reset" | "change" };
 }
 
 export type JobName = keyof JobData;
@@ -26,4 +30,6 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "system.ping": { retryLimit: 1, retryDelay: 1, expireInSeconds: 60, deleteAfterSeconds: DAY },
   "email.verify-address": EMAIL,
   "email.sign-up-attempt": EMAIL,
+  "email.password-reset": EMAIL,
+  "email.password-changed": EMAIL,
 };

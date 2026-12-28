@@ -3,8 +3,8 @@ import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
-import { sendJobOnce } from "../lib/queue.js";
-import { useEmailToken } from "./email-tokens.service.js";
+import { sendJob, sendJobOnce } from "../lib/queue.js";
+import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { checkNewPassword } from "./passwords.service.js";
 import { reportError } from "../lib/sentry.js";
 import {
@@ -41,6 +41,8 @@ export const sessionExpiry = (from = new Date()) => new Date(from.getTime() + SE
  */
 export const VERIFY_EMAIL_EVERY_SECONDS = 60;
 export const SIGN_UP_NOTICE_EVERY_SECONDS = 60 * 60;
+/** At most one password reset email a minute per account. */
+export const RESET_EMAIL_EVERY_SECONDS = 60;
 
 /**
  * Creates an account and emails a link to confirm the address. If the address already has
@@ -77,13 +79,52 @@ export async function signUp(input: { name: string; email: string; password: str
  * Queues an email for sign-up. If the queue fails, sign-up still succeeds: the account
  * exists and the email can be asked for again, so the failure is logged and reported.
  */
-async function queueEmail(send: () => Promise<unknown>) {
+async function queueEmail(send: () => Promise<unknown>, source = "sign-up") {
   try {
     await send();
   } catch (err) {
-    logger.error({ err }, "Could not queue a sign-up email");
-    reportError(err, { source: "sign-up" });
+    logger.error({ err, source }, "Could not queue an email");
+    reportError(err, { source });
   }
+}
+
+/**
+ * Emails a link to set a new password, if the address has an account. The caller gives the
+ * same answer either way, and the email is queued without waiting so both take as long.
+ * Asking again within a minute sends nothing more.
+ */
+export async function forgotPassword(email: string): Promise<void> {
+  const user = await db.user.findUnique({ where: { email }, select: { id: true } });
+  if (!user) return;
+  const userId = user.id;
+  void queueEmail(
+    () => sendJobOnce("email.password-reset", { userId }, { key: userId, seconds: RESET_EMAIL_EVERY_SECONDS }),
+    "forgot-password",
+  );
+}
+
+const INVALID_LINK = "This link is invalid, used or expired. Ask for a new one";
+
+/**
+ * Sets a new password with a reset link. The password is checked before the link is used,
+ * so a refused one can be fixed and sent again. Then every session ends, the address counts
+ * as confirmed (the link proves the person reads it) and the owner is told.
+ */
+export async function resetPassword(input: { token: string; password: string }): Promise<void> {
+  const owner = await peekEmailToken(input.token, "reset_password");
+  if (!owner) throw new HttpError(400, INVALID_LINK, { code: "INVALID_TOKEN" });
+  await checkNewPassword(input.password, owner.email);
+  const passwordHash = await hashPassword(input.password);
+
+  const used = await useEmailToken(input.token, "reset_password");
+  if (!used) throw new HttpError(400, INVALID_LINK, { code: "INVALID_TOKEN" });
+  const userId = used.userId;
+  await db.$transaction([
+    db.user.update({ where: { id: userId }, data: { passwordHash } }),
+    db.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } }),
+    db.session.deleteMany({ where: { userId } }),
+  ]);
+  await queueEmail(() => sendJob("email.password-changed", { userId, how: "reset" }), "reset-password");
 }
 
 /** Confirms the address a verification link was sent to. */

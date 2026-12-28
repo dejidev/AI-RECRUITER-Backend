@@ -1,5 +1,10 @@
 import type { Job } from "pg-boss";
-import { sendSignUpAttemptEmail, sendVerificationEmail } from "../services/account-emails.service.js";
+import {
+  sendPasswordChangedEmail,
+  sendPasswordResetEmail,
+  sendSignUpAttemptEmail,
+  sendVerificationEmail,
+} from "../services/account-emails.service.js";
 import type { JobData, JobName } from "./jobs.js";
 
 /** Does one job. What it returns is saved as the job's output. */
@@ -16,4 +21,6 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   },
   "email.verify-address": (job) => sendVerificationEmail(job.data.userId),
   "email.sign-up-attempt": (job) => sendSignUpAttemptEmail(job.data.userId, job.id),
+  "email.password-reset": (job) => sendPasswordResetEmail(job.data.userId),
+  "email.password-changed": (job) => sendPasswordChangedEmail(job.data.userId, job.data.how, job.id),
 };

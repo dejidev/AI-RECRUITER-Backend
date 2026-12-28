@@ -127,6 +127,20 @@ test("if Turnstile can't be reached, sign-up is refused with a 503", async () =>
   assert.equal(await db.user.count({ where: { email } }), 0);
 });
 
+test("forgot-password needs a genuine CAPTCHA token too", async () => {
+  reset();
+  fake.genuine.add("good-forgot-token");
+  const forgot = (captchaToken?: string) =>
+    call(api.base, "/v1/auth/forgot-password", { body: { email: emails.next(), captchaToken } });
+
+  for (const token of [undefined, "made-up-token"]) {
+    const refused = await forgot(token);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error.code, "CAPTCHA_FAILED");
+  }
+  assert.equal((await forgot("good-forgot-token")).status, 202);
+});
+
 test("CAPTCHA_DRIVER is required, and turnstile needs its secret key, or the app stops at startup", () => {
   const start = (settings: Record<string, string | undefined>) =>
     spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'await import("./src/env.ts")'], {

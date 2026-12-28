@@ -13,7 +13,7 @@ import { fakeSentry } from "./fake-sentry.js";
 // Jobs through the real worker, started as its own process the way `npm run worker` starts
 // it, on the test database, with Sentry and Resend replaced by fake servers on this machine.
 // Milestone 7's "done when" (a test job runs in the worker) and milestone 9's (verification
-// works end to end with a fake email provider). All in one file, so only one worker runs
+// works end to end with a fake email provider), and password reset end to end. All in one file, so only one worker runs
 // during the tests: two would take each other's jobs.
 
 const sentry = await fakeSentry();
@@ -186,6 +186,30 @@ test("asking for a new link sends one, at most once a minute", async () => {
   const sent = await resend.emailTo(email, "Confirm your email address");
   assert.equal((await verify(tokenIn(sent.body.text))).status, 204);
   assert.equal((await getMe(me.accessToken)).body.emailVerified, true);
+});
+
+test("password reset end to end: the worker emails a link, the link sets a new password, and the owner is told", async () => {
+  const email = emails.next();
+  // Made directly, so there's no verification email: the reset link confirms the address.
+  await db.user.create({ data: { email, name: "Ada Obi", passwordHash: await hashPassword(TEST_PASSWORD) } });
+  const before = await signIn(api.base, email);
+
+  assert.equal((await call(api.base, "/v1/auth/forgot-password", { body: { email } })).status, 202);
+  const sent = await resend.emailTo(email, "Reset your password");
+  const token = /\/reset-password\?token=([\w-]+)/.exec(sent.body.text)?.[1];
+  assert.ok(token, "the email has a reset link");
+
+  const newPassword = "a fresh new password";
+  const reset = await call(api.base, "/v1/auth/reset-password", { body: { token, password: newPassword } });
+  assert.equal(reset.status, 204);
+  assert.equal((await getMe(before.accessToken)).status, 401, "the old session has ended");
+
+  const changed = await resend.emailTo(email, "Your password was changed");
+  assert.match(String(changed.headers["idempotency-key"]), /^password-changed\//);
+
+  const signedIn = await call(api.base, "/v1/auth/sign-in", { body: { email, password: newPassword } });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.body.user.emailVerified, true, "the link confirmed the address");
 });
 
 test(

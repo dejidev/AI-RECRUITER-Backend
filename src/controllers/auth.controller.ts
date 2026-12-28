@@ -3,7 +3,16 @@ import { requireCaptcha } from "../lib/captcha.js";
 import { HttpError } from "../lib/http.js";
 import { ACCESS_TOKEN_SECONDS, SESSION_DAYS } from "../lib/tokens.js";
 import { authOf } from "../middleware/auth.js";
-import { RESEND_MESSAGE, SIGN_UP_MESSAGE, signInBody, signUpBody, verifyEmailBody } from "../schemas/auth.schema.js";
+import {
+  FORGOT_PASSWORD_MESSAGE,
+  forgotPasswordBody,
+  RESEND_MESSAGE,
+  resetPasswordBody,
+  SIGN_UP_MESSAGE,
+  signInBody,
+  signUpBody,
+  verifyEmailBody,
+} from "../schemas/auth.schema.js";
 import { meView } from "../schemas/me.schema.js";
 import * as authService from "../services/auth.service.js";
 
@@ -94,5 +103,17 @@ export const resendVerificationEmail: RequestHandler = async (req, res) => {
 export const signOut: RequestHandler = async (req, res) => {
   await authService.signOut(authOf(req).sessionId);
   clearRefreshCookie(res);
+  res.status(204).end();
+};
+
+export const forgotPassword: RequestHandler = async (req, res) => {
+  const { captchaToken, email } = forgotPasswordBody.parse(req.body);
+  await requireCaptcha(captchaToken, req.ip);
+  await authService.forgotPassword(email);
+  res.status(202).json({ message: FORGOT_PASSWORD_MESSAGE });
+};
+
+export const resetPassword: RequestHandler = async (req, res) => {
+  await authService.resetPassword(resetPasswordBody.parse(req.body));
   res.status(204).end();
 };

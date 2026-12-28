@@ -1,7 +1,7 @@
 import { frontendLink, type Message, render } from "./layout.js";
 
 /*
- * Emails about signing up. Neither uses the person's name: whoever signed up typed it, and
+ * Emails about signing up and passwords. Neither uses the person's name: whoever signed up typed it, and
  * they may not own the address, so it could carry someone else's message to its owner.
  */
 
@@ -33,5 +33,37 @@ export function signUpAttemptMessage(): Message {
       `Forgotten your password? Set a new one: ${frontendLink("/forgot-password")}`,
     ],
     footer: ["If it wasn't you, you can ignore this email. Nothing about your account has changed."],
+  });
+}
+
+/** How long a password reset link works. */
+export const RESET_PASSWORD_HOURS = 1;
+
+/** The link to set a new password, sent when someone asks for it. */
+export function resetPasswordMessage(token: string): Message {
+  return render({
+    subject: "Reset your password",
+    paragraphs: [
+      "Hello,",
+      "Someone asked to reset the password of the AI Recruiter account with this email address.",
+      "The link works once and expires in 1 hour. Setting a new password signs out every device.",
+    ],
+    button: { label: "Set a new password", url: frontendLink("/reset-password", { token }) },
+    footer: ["If it wasn't you, ignore this email: your password stays the same."],
+  });
+}
+
+/** Sent after the password changes, so the owner hears of a change they didn't make. */
+export function passwordChangedMessage(how: "reset" | "change"): Message {
+  return render({
+    subject: "Your password was changed",
+    paragraphs: [
+      "Hello,",
+      how === "reset"
+        ? "The password of your AI Recruiter account was just reset with a link sent to this address, and every device was signed out."
+        : "The password of your AI Recruiter account was just changed, and every other device was signed out.",
+      `If it wasn't you, set a new password now: ${frontendLink("/forgot-password")}`,
+    ],
+    footer: ["If it was you, there's nothing more to do."],
   });
 }
