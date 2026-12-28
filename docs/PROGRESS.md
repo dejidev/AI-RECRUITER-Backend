@@ -21,7 +21,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Email sender: Resend, log and memory drivers, and their settings | Done | `lib/email.ts`. Resend through `fetch`, with an idempotency key so a retried job can't send twice; a refused email throws with only the status and Resend's error name, because its message can repeat the address. `EMAIL_DRIVER` is required; `resend` also needs `EMAIL_FROM` and `RESEND_API_KEY`, or the app won't start. Added to `.env.example`, `.env.test.example` and CI, and to your local `.env` (`log`) and `.env.test` (`memory`). `test/email.test.ts`, with a local stand-in for Resend (`test/fake-resend.ts`). |
-| 2. Email templates: a shared layout, the verification email and the sign-up notice | To do | |
+| 2. Email templates: a shared layout, the verification email and the sign-up notice | Done | A new `src/emails/` folder. `layout.ts`: every email in plain text and simple HTML (inline styles, no images or scripts), with everything escaped, and links to frontend pages relative to `FRONTEND_URL`. `account.ts`: the verification email (a 24-hour link to `/verify-email?token=...`) and the sign-up notice (links to `/sign-in` and `/forgot-password`). Neither uses the name: whoever signed up typed it, and they may not own the address, so it could carry their message to its owner. `test/emails.test.ts`. |
 | 3. `EmailToken` table, and making and using tokens | To do | |
 | 4. Email jobs in the worker, queued by sign-up | To do | |
 | 5. `POST /v1/auth/verify-email` and `/verify-email/resend`, tested end to end with the worker | To do | |
