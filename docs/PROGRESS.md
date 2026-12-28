@@ -16,7 +16,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Database time limits for the API: stop waiting for a connection after a set time, and stop queries that run too long | To do | Moved here from the notes for later. |
+| 1. Database time limits for the API: stop waiting for a connection after a set time, and stop queries that run too long | Done | `lib/db.ts`: 60 seconds to connect and 30 for each query (`DB_TIME_LIMITS`), so a database outage gives an error instead of requests that hang. Both are generous because on a slow internet connection connecting took 20 to 45 seconds; next to Neon it takes well under a second. The app keeps the query limit itself: Neon's connection pooler silently ignores `statement_timeout` sent when connecting, and refuses it in `options` (both tried on 28 December 2026). A connection whose query timed out is closed, not reused (checked in `pg-pool`). New `test/db-limits.test.ts`: a slow query fails at the limit and the next one works; connecting to an address with nothing on it fails at the limit. Checked by CI: locally, tests kept failing on connecting, from a very slow internet connection that day. |
 | 2. Sentry: report unexpected API errors and crashes; off without `SENTRY_DSN` | To do | "Runs with or without Sentry", tested against a fake Sentry server. |
 | 3. Queue module: pg-boss on the direct URL, one list of job names and their data, sending jobs from services | To do | |
 | 4. Worker process: runs the job handlers, retries, reports final failures to Sentry, stops cleanly | To do | The "done when" test: a test job runs in the worker. |
@@ -27,7 +27,6 @@ Decisions for this milestone:
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
 - **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
 - **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
-
 - **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
