@@ -21,11 +21,11 @@ The AI ranks candidates and explains why. It never rejects anyone; a person make
 | [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md) | How it's built: architecture, data model, every API endpoint, CV storage, AI screening, security and the build milestones |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Which milestone and task are in progress, and notes for later |
 
-Read both before changing code. When a decision changes, update those documents in the same pull request.
+Read both before changing code. When a decision changes, update those documents on the same branch.
 
 ### Milestones
 
-The build is split into 40 small milestones in 11 phases. Each milestone is one pull request. The full list, with what "done" means for each, is in the technical plan under "Milestones".
+The build is split into 40 small milestones in 11 phases. Each milestone is one branch, merged into `master` once CI passes on it. The full list, with what "done" means for each, is in the technical plan under "Milestones".
 
 | Phase | Milestones | Status |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ cp .env.test.example .env.test
 
 Then fill in the two URLs in `.env.test` using the `neon cs` commands written in that file, and run `npm test`. Never commit `.env.test`: like `.env`, it holds a password and is in `.gitignore`. A full run takes about a minute, because every query goes to Neon's servers in the US.
 
-On GitHub, CI runs the same tests on every pull request, on a fresh Neon branch it creates and deletes each time (see `.github/workflows/ci.yml`). It runs on GitHub's computers, so it uses none of your internet data.
+On GitHub, CI runs the same tests on every push to any branch, and on pull requests, on a fresh Neon branch it creates and deletes each time (see `.github/workflows/ci.yml`). It runs on GitHub's computers, so it uses none of your internet data.
 
 ## Scripts
 
@@ -179,8 +179,8 @@ The prototype's API (everything under `/interface`) and its tables were removed 
 
 ## Contributing
 
-- Work on a branch and open a pull request; don't commit to `master` directly.
-- Keep `npm run build` and `npm test` passing. CI checks both on every pull request, along with the type check and `npm audit`.
+- Work on a branch, and merge it into `master` only after CI passes on it; don't commit to `master` directly. Pull requests are welcome but not required.
+- Keep `npm run build` and `npm test` passing. CI checks both on every push, along with the type check and `npm audit`.
 - Describe every new route in its routes file, next to the router, so it appears in the API docs.
 - Schema changes go through `npm run db:migrate`, never hand-written SQL against a shared database.
 - Never commit secrets: `.env`, API keys or database URLs.

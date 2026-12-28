@@ -1,5 +1,6 @@
-# Checks every pull request and every push to master: type check, build, dependency
-# audit, then migrations and all tests on a short-lived Neon branch.
+# Checks every push to any branch, and every pull request: type check, build, dependency
+# audit, then migrations and all tests on a short-lived Neon branch. Branches are merged
+# into master once this passes on them.
 #
 # Needs two repository settings (Settings > Secrets and variables > Actions):
 #   NEON_API_KEY     secret    an API key that can only reach this Neon project
@@ -9,7 +10,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: ["**"]
 
 # A newer push to the same branch or pull request cancels the run still going.
 concurrency:

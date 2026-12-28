@@ -470,7 +470,7 @@ The worker is a second process from the same codebase. It connects with Neon's d
 - `npm test` first checks that both database URLs point at a database whose name ends in `_test`, before migrations or tests run.
 - Claude, email, Paystack and file storage are replaced in tests by fakes that return recorded responses, so tests are free and fast.
 - The AI evaluation set runs separately, only when prompts or models change, because it costs money.
-- GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every push to `master`: type check, build, `npm audit --audit-level=high`, then migrations and every test on a new Neon branch of `dev` with an empty database. The branch is deleted at the end, and expires after 2 hours if that fails. It uses a Neon API key that can only reach this project, given only to the steps that call Neon.
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every push to any branch, and on pull requests: type check, build, `npm audit --audit-level=high`, then migrations and every test on a new Neon branch of `dev` with an empty database. The branch is deleted at the end, and expires after 2 hours if that fails. It uses a Neon API key that can only reach this project, given only to the steps that call Neon.
 
 ### Environments
 
@@ -481,14 +481,14 @@ The worker is a second process from the same codebase. It connects with Neon's d
 
 ## Milestones
 
-40 small milestones in 11 phases. Each milestone is one branch and one pull request into `master`, small enough to review in one sitting.
+40 small milestones in 11 phases. Each milestone is one branch, merged into `master` once CI passes on it, small enough to review in one sitting.
 
 **How every milestone is built:**
 
 1. Before it starts, it's split into a few tasks in `docs/PROGRESS.md`, based on the code as it is then, not on guesses made now.
 2. Each task is one small change. It's checked by running the build and the tests, and it's committed only when both pass.
 3. If something fails or the plan turns out to be wrong, work stops and the problem is raised, rather than piling more changes on top.
-4. The milestone ends with a pull request. The next one starts only after it's merged.
+4. The milestone ends when CI passes on its branch and it's merged into `master` (a pull request is optional; decided 28 December 2026). The next one starts only after that.
 
 `docs/PROGRESS.md` records which milestone and task are in progress, so work can resume from git, not from memory.
 
