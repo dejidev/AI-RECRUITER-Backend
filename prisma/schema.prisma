@@ -8,7 +8,7 @@ datasource db {
 }
 
 // The models (tables) of the app. Each feature adds its own as it is built:
-// Document (milestone 6), User and Session (milestone 8), and so on.
+// User and Session (milestone 8), Document (milestone 6), and so on.
 // The prototype's tables were dropped in milestone 4.
 //
 // Every table starts like this:
@@ -23,6 +23,67 @@ datasource db {
 //   by scripts or the queue get one too. UUIDv7s sort by creation time and are safe
 //   to show in URLs. Ids in requests are checked with `id` from src/schemas/common.schema.ts.
 // - Timestamps keep their time zone (timestamptz) and are stored in UTC.
+
+// ---------------------------------------------------------------------------
+// Identity (milestone 8). Accounts and signed-in devices. Change them only through
+// src/services/auth.service.ts and src/services/me.service.ts.
+
+/// member: everyone who signs up, job seekers and hiring teams alike.
+/// staff: platform staff, created by a script (milestone 13), never by sign-up.
+enum UserKind {
+  member
+  staff
+}
+
+/// Only active users can sign in or use their sessions.
+enum UserStatus {
+  active
+  suspended
+  banned
+}
+
+model User {
+  id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Trimmed and lowercased before saving, so one address can only have one account.
+  email           String     @unique
+  /// When the address was confirmed through an emailed link (milestone 9); null until then.
+  emailVerifiedAt DateTime?  @db.Timestamptz(3)
+  /// scrypt, as "salt:key" in base64 (src/lib/password.ts). Never the password itself.
+  passwordHash    String
+  name            String
+  /// International format, such as +2348012345678. Optional.
+  phone           String?
+  kind            UserKind   @default(member)
+  status          UserStatus @default(active)
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+
+  sessions Session[]
+}
+
+/// One signed-in device. Signing out deletes the row; so does deleting the user.
+model Session {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Goes up by one at each refresh. Refresh tokens are computed from it, tokenSecret
+  /// and a server key (src/lib/tokens.ts), so no token is ever stored.
+  generation  Int      @default(0)
+  /// 32 random bytes. Useless on its own: tokens also need the server's key.
+  tokenSecret Bytes
+  /// When generation last went up. For 10 seconds after, the previous token still works.
+  refreshedAt DateTime @default(now()) @db.Timestamptz(3)
+  /// 30 days after the last refresh; the session can't be used after that.
+  expiresAt   DateTime @db.Timestamptz(3)
+  /// How the browser or app described itself, for the device list (milestone 11).
+  userAgent   String?
+  ipAddress   String?  @db.Inet
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
 
 // ---------------------------------------------------------------------------
 // Files (milestone 6). The bytes live in object storage (src/lib/storage.ts);
