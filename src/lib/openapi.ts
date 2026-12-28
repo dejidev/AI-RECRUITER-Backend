@@ -33,6 +33,11 @@ export const errorResponses = {
     "ValidationFailed",
     "The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.",
   ),
+  unauthenticated: errorResponse(
+    "Unauthenticated",
+    "No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.",
+  ),
+  accountDisabled: errorResponse("AccountDisabled", "The account is suspended or banned: `ACCOUNT_DISABLED`."),
   notFound: errorResponse("NotFound", "The path or the record doesn't exist: `NOT_FOUND`."),
   rateLimited: errorResponse("RateLimited", "Too many requests. Try again later: `RATE_LIMITED`."),
   internalError: errorResponse(

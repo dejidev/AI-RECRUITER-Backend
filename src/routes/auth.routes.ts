@@ -51,7 +51,7 @@ export const authPaths: ZodOpenApiPathsObject = {
           "Wrong email or password: `INVALID_CREDENTIALS`. The same answer whether or not the email has an account.",
         ),
         403: errorResponse(
-          "AccountDisabled",
+          "SignInRefused",
           "The password is right but the account can't sign in: `ACCOUNT_DISABLED` (suspended or banned), or `FORBIDDEN` (staff, until two-step verification is built).",
         ),
         429: errorResponses.rateLimited,

@@ -43,3 +43,11 @@ export function meView(user: User): z.input<typeof meBody> {
     createdAt: user.createdAt.toISOString(),
   };
 }
+
+/** PATCH /v1/me: the fields a user can change here. Email and password have their own steps. */
+export const updateMeBody = z
+  .strictObject({
+    name: name.optional(),
+    phone: phone.nullable().optional().meta({ description: "`null` removes the phone number." }),
+  })
+  .refine((b) => b.name !== undefined || b.phone !== undefined, "send name, phone or both");

@@ -67,3 +67,28 @@ export function testEmails(prefix: string) {
     },
   };
 }
+
+export const TEST_PASSWORD = "correct horse battery";
+
+/** Signs up a new user and signs in, through the API. */
+export async function signedInUser(base: string, emails: ReturnType<typeof testEmails>) {
+  const email = emails.next();
+  const signUp = await call(base, "/v1/auth/sign-up", { body: { name: "Ada Obi", email, password: TEST_PASSWORD } });
+  if (signUp.status !== 202) throw new Error(`sign-up answered ${signUp.status}`);
+  return signIn(base, email);
+}
+
+/** Signs in an existing user: a new session, with its tokens. */
+export async function signIn(base: string, email: string) {
+  const res = await call(base, "/v1/auth/sign-in", { body: { email, password: TEST_PASSWORD } });
+  const refreshToken = refreshCookie(res)?.value;
+  if (res.status !== 200 || !refreshToken) throw new Error(`sign-in answered ${res.status}`);
+  const [sessionId = ""] = refreshToken.split(".");
+  return {
+    email,
+    userId: res.body.user.id as string,
+    sessionId,
+    accessToken: res.body.accessToken as string,
+    refreshToken,
+  };
+}

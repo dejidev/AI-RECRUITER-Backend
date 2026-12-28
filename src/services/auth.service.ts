@@ -2,7 +2,7 @@ import { Prisma, type User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
-import { makeRefreshToken, newTokenSecret, SESSION_DAYS, signAccessToken } from "../lib/tokens.js";
+import { type AccessClaims, makeRefreshToken, newTokenSecret, SESSION_DAYS, signAccessToken } from "../lib/tokens.js";
 
 /** What a sign-in records about the device, for the device list. */
 export interface Device {
@@ -59,6 +59,22 @@ export async function signIn(input: { email: string; password: string }, device:
     throw new HttpError(403, "Staff accounts can't sign in yet");
   }
   return startSession(user, device);
+}
+
+/**
+ * The user behind an access token, or null if its session was signed out or has
+ * expired. Throws if the account isn't active. Every signed-in request runs this query.
+ */
+export async function userForSession(claims: AccessClaims): Promise<User | null> {
+  const session = await db.session.findUnique({
+    where: { id: claims.sessionId },
+    select: { userId: true, expiresAt: true, user: true },
+  });
+  if (!session || session.userId !== claims.userId || session.expiresAt <= new Date()) return null;
+  if (session.user.status !== "active") {
+    throw new HttpError(403, `This account is ${session.user.status}`, { code: "ACCOUNT_DISABLED" });
+  }
+  return session.user;
 }
 
 async function startSession(user: User, device: Device): Promise<SignedIn> {

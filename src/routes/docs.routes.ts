@@ -6,6 +6,7 @@ import { HttpError } from "../lib/http.js";
 import { errorResponses, jsonResponse } from "../lib/openapi.js";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "../lib/pagination.js";
 import { authPaths } from "./auth.routes.js";
+import { mePaths } from "./me.routes.js";
 
 const description = `Backend for AI Recruiter.
 
@@ -44,8 +45,19 @@ export const openApiDocument = createDocument({
   tags: [
     { name: "System", description: "Health checks." },
     { name: "Auth", description: "Signing up, in and out." },
+    { name: "Me", description: "The signed-in user's own account." },
   ],
-  paths: { ...systemPaths, ...authPaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths },
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+        description: "The access token from sign-in or refresh. It lasts 15 minutes.",
+      },
+    },
+  },
 });
 
 /**

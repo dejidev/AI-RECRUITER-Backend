@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authRouter } from "./auth.routes.js";
 import { docsRouter } from "./docs.routes.js";
+import { meRouter } from "./me.routes.js";
 
 /**
  * The new API. app.ts mounts this under /v1, and each feature adds its router here
@@ -10,3 +11,4 @@ export const v1Router = Router();
 
 v1Router.use(docsRouter);
 v1Router.use("/auth", authRouter);
+v1Router.use("/me", meRouter);
