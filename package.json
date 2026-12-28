@@ -11,6 +11,8 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && prisma generate && tsc -p tsconfig.build.json",
     "start": "node --import ./dist/instrument.js dist/server.js",
+    "worker": "node --import ./dist/instrument.js dist/worker.js",
+    "dev:worker": "tsx watch --env-file=.env --import ./src/instrument.ts src/worker.ts",
     "typecheck": "prisma generate && tsc --noEmit",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

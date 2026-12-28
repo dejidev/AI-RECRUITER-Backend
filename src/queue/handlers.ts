@@ -1,0 +1,16 @@
+import type { Job } from "pg-boss";
+import type { JobData, JobName } from "./jobs.js";
+
+/** Does one job. What it returns is saved as the job's output. */
+export type Handler<N extends JobName> = (job: Job<JobData[N]>) => Promise<unknown>;
+
+/**
+ * What the worker does for each job. Handlers call services, never controllers, and throw
+ * to fail: the queue retries the job as its settings in ./jobs.ts say.
+ */
+export const handlers: { [N in JobName]: Handler<N> } = {
+  "system.ping": async (job) => {
+    if (job.data.fail) throw new Error(`Ping ${job.id} failed on purpose`);
+    return { pong: job.data.message };
+  },
+};

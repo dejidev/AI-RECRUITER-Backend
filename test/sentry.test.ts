@@ -1,61 +1,19 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer, type Server } from "node:http";
 import { after, test } from "node:test";
-import { gunzipSync } from "node:zlib";
 import { scrubEvent } from "../src/lib/sentry.js";
+import { fakeSentry, freePort } from "./fake-sentry.js";
 
 // "The app runs with or without Sentry." Starts the real server as its own process, loaded
 // the way `npm start` loads it, and points it at a fake Sentry server on this machine. The
 // database address has nothing on it, so GET /health fails with a 500: an unexpected error.
 
 const children: ChildProcess[] = [];
-const servers: Server[] = [];
-after(() => {
+const sentries: Awaited<ReturnType<typeof fakeSentry>>[] = [];
+after(async () => {
   for (const child of children) child.kill();
-  for (const server of servers) server.close();
+  for (const sentry of sentries) await sentry.close();
 });
-
-/** A stand-in for Sentry's ingest server that keeps every event it receives. */
-async function fakeSentry() {
-  const raw: string[] = [];
-  const events: Record<string, any>[] = [];
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => {
-      let body = Buffer.concat(chunks);
-      if (req.headers["content-encoding"] === "gzip") body = gunzipSync(body);
-      const text = body.toString("utf8");
-      raw.push(text);
-      // An envelope: a header line, then pairs of item header and item lines.
-      const lines = text.split("\n");
-      for (let i = 1; i < lines.length - 1; i++) {
-        if (lines[i]!.includes('"type":"event"')) events.push(JSON.parse(lines[i + 1]!));
-      }
-      res.writeHead(200).end("{}");
-    });
-  });
-  servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as { port: number };
-
-  async function nextEvent(timeoutMs = 20_000) {
-    const until = Date.now() + timeoutMs;
-    while (events.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
-    assert.ok(events.length > 0, "Sentry received no event");
-    return events[0]!;
-  }
-  return { dsn: `http://publickey@127.0.0.1:${port}/1`, raw, events, nextEvent };
-}
-
-async function freePort() {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as { port: number };
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 /** Starts src/server.ts the way `npm start` starts the build: instrument first. */
 async function startApp(env: Record<string, string | undefined>) {
@@ -91,6 +49,7 @@ async function startApp(env: Record<string, string | undefined>) {
 
 test("with SENTRY_DSN, an unexpected error reaches Sentry with its request id and no secrets", async () => {
   const sentry = await fakeSentry();
+  sentries.push(sentry);
   const app = await startApp({ SENTRY_DSN: sentry.dsn, SENTRY_ENVIRONMENT: "test" });
 
   const notFound = await fetch(`${app.url}/v1/no-such-page`);
