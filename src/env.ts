@@ -26,6 +26,13 @@ const schema = z.object({
   AWS_REGION: z.string().min(1).optional(),
   AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
   AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+
+  // Error alerts. Sentry is off unless a DSN is set (Sentry > Project settings > Client Keys).
+  SENTRY_DSN: z.url().optional(),
+  SENTRY_ENVIRONMENT: z.string().min(1).default("development"),
+  // Share of requests traced for performance, 0 to 1. Off by default: errors are what matter,
+  // and Sentry's free plan has a small tracing quota.
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
 });
 
 /** Adds `storage`, the checked storage settings, so code never reads half a configuration. */

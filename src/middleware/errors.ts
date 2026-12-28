@@ -2,6 +2,7 @@ import type { ErrorRequestHandler, RequestHandler } from "express";
 import multer from "multer";
 import { ZodError } from "zod";
 import { HttpError } from "../lib/http.js";
+import { reportError } from "../lib/sentry.js";
 
 export const notFound: RequestHandler = () => {
   throw new HttpError(404, "Not found");
@@ -19,6 +20,8 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   if (error.status >= 500) {
     // The request logger writes this on the request's line, with its id and the stack.
     res.err = err instanceof Error ? err : new Error(String(err));
+    // Only unexpected errors go to Sentry; 4xx answers are the client's to fix.
+    reportError(err, { request_id: String(req.id) });
   }
   res.status(error.status).json({
     error: { code: error.code, message: error.message, details: error.details, requestId: req.id },
