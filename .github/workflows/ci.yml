@@ -109,6 +109,7 @@ jobs:
           RATE_LIMIT: "off"
           LOG_LEVEL: silent
           STORAGE_DRIVER: memory
+          EMAIL_DRIVER: memory
 
       - name: Delete the Neon branch
         if: always()

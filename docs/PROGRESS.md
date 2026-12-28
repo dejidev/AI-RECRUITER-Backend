@@ -20,7 +20,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Email sender: Resend, log and memory drivers, and their settings | To do | |
+| 1. Email sender: Resend, log and memory drivers, and their settings | Done | `lib/email.ts`. Resend through `fetch`, with an idempotency key so a retried job can't send twice; a refused email throws with only the status and Resend's error name, because its message can repeat the address. `EMAIL_DRIVER` is required; `resend` also needs `EMAIL_FROM` and `RESEND_API_KEY`, or the app won't start. Added to `.env.example`, `.env.test.example` and CI, and to your local `.env` (`log`) and `.env.test` (`memory`). `test/email.test.ts`, with a local stand-in for Resend (`test/fake-resend.ts`). |
 | 2. Email templates: a shared layout, the verification email and the sign-up notice | To do | |
 | 3. `EmailToken` table, and making and using tokens | To do | |
 | 4. Email jobs in the worker, queued by sign-up | To do | |

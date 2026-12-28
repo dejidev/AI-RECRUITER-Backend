@@ -30,6 +30,20 @@ const schema = z.object({
   AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
   AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
 
+  // How email goes out: "resend" sends it, "log" writes it (links included) to the worker's
+  // log for local work, "memory" keeps it for tests. Required, so production can't quietly
+  // skip sending. The worker sends; the API only queues.
+  EMAIL_DRIVER: z.enum(["resend", "log", "memory"]),
+  // The sender, such as "AI Recruiter <hello@your-domain>". Resend only sends from a
+  // domain verified in its dashboard.
+  EMAIL_FROM: z.string().min(1).optional(),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  // Only changed by tests, which stand in for Resend with a local server.
+  RESEND_BASE_URL: z
+    .url()
+    .default("https://api.resend.com")
+    .transform((s) => s.replace(/\/+$/, "")),
+
   // Error alerts. Sentry is off unless a DSN is set (Sentry > Project settings > Client Keys).
   SENTRY_DSN: z.url().optional(),
   SENTRY_ENVIRONMENT: z.string().min(1).default("development"),
@@ -38,9 +52,30 @@ const schema = z.object({
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
 });
 
-/** Adds `storage`, the checked storage settings, so code never reads half a configuration. */
-const withStorage = schema.transform((e, ctx) => {
-  if (e.STORAGE_DRIVER === "memory") return { ...e, storage: { driver: "memory" as const } };
+/** The checked email settings: Resend needs its key and a sender. */
+function emailSettings(e: z.infer<typeof schema>, ctx: z.RefinementCtx) {
+  if (e.EMAIL_DRIVER !== "resend") {
+    return { driver: e.EMAIL_DRIVER, from: e.EMAIL_FROM ?? "AI Recruiter <noreply@example.com>" };
+  }
+  const { EMAIL_FROM: from, RESEND_API_KEY: apiKey } = e;
+  if (!from || !apiKey) {
+    for (const [name, value] of Object.entries({ EMAIL_FROM: from, RESEND_API_KEY: apiKey })) {
+      if (!value) ctx.addIssue({ code: "custom", path: [name], message: "required when EMAIL_DRIVER=resend" });
+    }
+    return null;
+  }
+  return { driver: "resend" as const, from, apiKey, baseUrl: e.RESEND_BASE_URL };
+}
+
+/**
+ * Adds `storage` and `email`, the checked settings for each, so code never reads half a
+ * configuration.
+ */
+const withServices = schema.transform((e, ctx) => {
+  const email = emailSettings(e, ctx);
+  if (e.STORAGE_DRIVER === "memory") {
+    return email ? { ...e, email, storage: { driver: "memory" as const } } : z.NEVER;
+  }
 
   const settings = {
     STORAGE_BUCKET: e.STORAGE_BUCKET,
@@ -57,10 +92,11 @@ const withStorage = schema.transform((e, ctx) => {
     }
     return z.NEVER;
   }
-  return { ...e, storage: { driver: "s3" as const, bucket, endpoint, region, accessKeyId, secretAccessKey } };
+  if (!email) return z.NEVER;
+  return { ...e, email, storage: { driver: "s3" as const, bucket, endpoint, region, accessKeyId, secretAccessKey } };
 });
 
-const parsed = withStorage.safeParse(process.env);
+const parsed = withServices.safeParse(process.env);
 if (!parsed.success) {
   console.error(`Invalid environment variables (see .env.example):\n${z.prettifyError(parsed.error)}`);
   process.exit(1);
