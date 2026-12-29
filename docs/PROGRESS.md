@@ -2,11 +2,57 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 14, hiring accounts
+## Current: milestone 15, team
 
-Branch: `milestone-14-hiring-accounts`, from `master`.
+Branch: `milestone-15-team`, from `master`.
 
-**Done when:** each kind can be created and found.
+**Done when:** an owner invites a lead hiring manager, who invites a team member.
+
+Decisions for this milestone:
+
+- **A permission map in code** (`lib/account-permissions.ts`) lists what each role may do, such as `members.manage`; routes ask for a permission (`requireAccountPermission`) instead of a rank. Later milestones add their own (jobs, candidates, billing).
+- **Members manage only those ranked below them, and give only roles below their own.** The owner manages admins and below; admins manage leads and team members; a lead manages only their own team members (inviting and removing them, not changing roles). Nobody changes their own role. The owner role moves only by transfer.
+- **A team member can report to a lead** (`Membership.leadId`): the lead who invited them, or one an admin picks. Only team members have one, and it must be a lead in the same account. If the lead leaves or gets another role, their team members stay, without a lead.
+- **Invitations go to an email address, with a role** (and for a team member, perhaps a lead). The link works for 7 days; resending sends the same link and gives it 7 more days. The link is computed from the invitation's id with a server key, as refresh tokens are, so the database holds nothing that could be used as one, and a retried email carries a link that still works. One pending invitation per address per account. Answered and cancelled invitations stay as history (a clean-up job can remove old ones later).
+- **Accepting needs a signed-in user with the invited address.** Accepting also confirms that address if it wasn't yet, as the link proves the mailbox is theirs; someone new signs up from the invitation page first. Staff can't join. Someone already in the account gets `409`.
+- **Limits against using invitations to send spam:** the inviter's own email must be confirmed; an account has at most 50 pending invitations and sends at most 100 new ones a day; each invitation is sent at most 4 times, 10 minutes apart.
+- **Removing a member, or leaving, takes effect at once**, as every request checks the membership. Their pending invitations are cancelled. The owner can't leave or be removed: they transfer ownership first. Handing a removed member's jobs to the remover (plan) comes with jobs, in milestone 18.
+- **Transferring ownership needs the owner's password.** The member chosen becomes owner and the old owner becomes an admin, in one transaction; the new owner's limit of 5 owned accounts applies. Both are emailed.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. The permission map, leads, and the members list | Planned | |
+| 2. Sending invitations: send, list, cancel, resend | Planned | |
+| 3. Answering invitations: see, accept, decline | Planned | |
+| 4. Changing roles, removing members, leaving | Planned | |
+| 5. Transferring ownership | Planned | |
+| 6. Docs, and the "done when" test | Planned | |
+
+## Notes for later
+
+- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
+- **Domains are whole host names:** `careers.acme.ng` and `acme.ng` count as different domains. Milestone 16's domain verification should decide whether a work email at `acme.ng` verifies an account whose website is on a subdomain; matching the registrable domain needs the public suffix list (`.com.ng`, `.co.uk`).
+- **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
+- **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.
+- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
+- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
+- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
+- **Make the first super admin on production** with `npm run staff:super-admin`, with `DATABASE_URL` set to production's direct URL in the shell, then sign in and turn on two-step verification at once: until then, anyone who learns the password could turn it on with their own phone. Write down how support checks who someone is before resetting their two-step.
+- **Users' own security changes aren't in the audit log** (password, email and two-step changes they make themselves); the security emails cover them. Add them if support needs the history.
+- **The audit log can't be trimmed:** its trigger refuses deletes. If a retention period is ever needed, a migration has to drop the trigger for the clean-up.
+- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
+- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
+- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
+- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
+- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
+- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
+- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
+
+## Completed milestones
+
+### Milestone 14, hiring accounts
+
+Merged into `master` on 29 December 2026 after CI passed on the branch with all 223 tests. The "done when" test held: each kind can be created and found (table below).
 
 Decisions for this milestone:
 
@@ -40,28 +86,6 @@ The "done when" test, and the other hiring account rules with theirs:
 | Logos are PNG, JPEG or WebP up to 2 MB, recognised from their contents; the old one is deleted | `test/account-logos.test.ts`, `test/file-types.test.ts` |
 | CVs and resume parsing still refuse images | `test/resume.test.ts` |
 | Lookup: domain matches first, only active companies and agencies, at most 10, wildcards taken literally | `test/account-lookup.test.ts` |
-
-## Notes for later
-
-- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
-- **Domains are whole host names:** `careers.acme.ng` and `acme.ng` count as different domains. Milestone 16's domain verification should decide whether a work email at `acme.ng` verifies an account whose website is on a subdomain; matching the registrable domain needs the public suffix list (`.com.ng`, `.co.uk`).
-- **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
-- **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.
-- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
-- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
-- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
-- **Make the first super admin on production** with `npm run staff:super-admin`, with `DATABASE_URL` set to production's direct URL in the shell, then sign in and turn on two-step verification at once: until then, anyone who learns the password could turn it on with their own phone. Write down how support checks who someone is before resetting their two-step.
-- **Users' own security changes aren't in the audit log** (password, email and two-step changes they make themselves); the security emails cover them. Add them if support needs the history.
-- **The audit log can't be trimmed:** its trigger refuses deletes. If a retention period is ever needed, a migration has to drop the trigger for the clean-up.
-- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
-- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
-- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
-- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
-- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
-- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
-
-## Completed milestones
 
 ### Milestone 13, staff
 
