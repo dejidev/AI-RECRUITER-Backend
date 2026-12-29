@@ -2,11 +2,62 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 16, joining and verification
+## Current: milestone 17, job drafts
 
-Branch: `milestone-16-joining`, from `master`.
+Branch: `milestone-17-job-drafts`, from `master`.
 
-**Done when:** a matching work email is approved automatically.
+**Done when:** a lead can create and edit a full draft.
+
+Decisions for this milestone:
+
+- **Categories, skills and locations are tables, filled by a migration**, so every database (test, `dev`, production) has the same lists from the start; staff edit them in milestone 36. Categories cover domestic and blue-collar work as well as office roles. Locations are Nigeria's 36 states and the FCT, each with its main cities and areas, keyed by country code (`NG`): adding a country is adding rows.
+- **A job's skills are free tags** (up to 30, matched in any case), as seekers' will be; the skills table only suggests names while typing.
+- **Everything but the title is optional in a draft**, so a long form can be saved half done. Publishing (milestone 19) checks that a job is complete.
+- **Leads and above create jobs**; team members can't. Each job has a lead, who runs it: a lead's jobs are their own, and the owner and admins can make a job for any lead or for themselves. The owner and admins see and edit every job, a lead the jobs they lead; team members see the jobs they're put on (milestone 18).
+- **Pay is in whole units of the job's currency** (naira unless set; ISO 4217 codes): a minimum and maximum per hour, day, week, month or year, and whether to show it.
+- **Apply mode:** on the platform, an external link (`https` only), or private (not listed; for candidates the recruiter brings in).
+- **An agency names one of its clients for a job**, or none. A client that jobs name can't be deleted, so a job never loses its client.
+- **A removed or departing lead's jobs pass on:** to whoever removed them, or to the owner when the lead leaves.
+- **Only drafts can be deleted**; published jobs are closed instead (milestone 19).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Categories, skills and Nigerian locations, and their lists | Planned | |
+| 2. Creating a draft: the job and every field | Planned | |
+| 3. Reading, listing and editing jobs | Planned | |
+| 4. Deleting drafts; clients in use; a departing lead's jobs | Planned | |
+| 5. Docs, and the "done when" test | Planned | |
+
+## Notes for later
+
+- **Before sending real email:** the Resend account exists (its API key is only in the local `.env`). Verify a domain there (Resend's free test sender only delivers to the account owner's address), then set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker on the host. Make a new key for the host rather than copying the local one.
+- **Nobody is told when an invitation is accepted or declined, or when a member is removed.** In-app notifications (milestone 26) can cover it.
+- **Invitation emails carry names users typed** (the account's and the inviter's). The confirmed-email rule and the limits make spam costly; if invitations are misused anyway, add a way to report them.
+- **Owners can't turn off joining by email domain.** A verified account takes anyone with a confirmed address at its domain, as Slack does; ex-staff whose mailbox still works could join, and an admin removes them. Add a setting if customers ask.
+- **Pending join requests never expire**, and with 10 at most per person, someone could wait on accounts that never answer; they can withdraw. Expire them after 30 days if it happens, with the daily clean-up job.
+- **Renaming a verified account isn't checked.** Staff tools (milestone 36) should flag name changes on verified accounts, so a verified badge can't be moved to another name.
+- **Answered, cancelled and expired invitations stay.** The daily clean-up job, when it exists, should delete those older than 90 days (the daily limit only needs the last day), and the same for answered join requests (the 7-day wait needs only the last week) and used or expired domain codes (the daily limit needs only the last day).
+- **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
+- **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.
+- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
+- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
+- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
+- **Make the first super admin on production** with `npm run staff:super-admin`, with `DATABASE_URL` set to production's direct URL in the shell, then sign in and turn on two-step verification at once: until then, anyone who learns the password could turn it on with their own phone. Write down how support checks who someone is before resetting their two-step.
+- **Users' own security changes aren't in the audit log** (password, email and two-step changes they make themselves); the security emails cover them. Add them if support needs the history.
+- **The audit log can't be trimmed:** its trigger refuses deletes. If a retention period is ever needed, a migration has to drop the trigger for the clean-up.
+- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
+- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
+- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
+- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
+- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
+- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
+- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
+
+## Completed milestones
+
+### Milestone 16, joining and verification
+
+Merged into `master` on 30 December 2026 after CI passed on the branch with all 246 tests. The "done when" test held: a matching work email is approved automatically (table below).
 
 Decisions for this milestone:
 
@@ -39,35 +90,6 @@ The "done when" test, and the other rules with theirs:
 | Joining another way closes pending requests and invitations | `test/join-requests.test.ts` |
 | Only agencies have clients; leads and above manage them; names unique in any case; at most 500 | `test/clients.test.ts` |
 | The pipeline template starts as the defaults; owners and admins set stages within the rules or go back | `test/pipeline-template.test.ts` |
-
-## Notes for later
-
-- **Before sending real email:** the Resend account exists (its API key is only in the local `.env`). Verify a domain there (Resend's free test sender only delivers to the account owner's address), then set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker on the host. Make a new key for the host rather than copying the local one.
-- **A removed member's jobs should pass to whoever removed them** (plan), once jobs exist (milestone 17).
-- **Nobody is told when an invitation is accepted or declined, or when a member is removed.** In-app notifications (milestone 26) can cover it.
-- **Invitation emails carry names users typed** (the account's and the inviter's). The confirmed-email rule and the limits make spam costly; if invitations are misused anyway, add a way to report them.
-- **Owners can't turn off joining by email domain.** A verified account takes anyone with a confirmed address at its domain, as Slack does; ex-staff whose mailbox still works could join, and an admin removes them. Add a setting if customers ask.
-- **Pending join requests never expire**, and with 10 at most per person, someone could wait on accounts that never answer; they can withdraw. Expire them after 30 days if it happens, with the daily clean-up job.
-- **A deleted agency client** may be named by jobs once jobs exist (milestone 17): decide then whether deleting one is refused or leaves the jobs without a client.
-- **Renaming a verified account isn't checked.** Staff tools (milestone 36) should flag name changes on verified accounts, so a verified badge can't be moved to another name.
-- **Answered, cancelled and expired invitations stay.** The daily clean-up job, when it exists, should delete those older than 90 days (the daily limit only needs the last day), and the same for answered join requests (the 7-day wait needs only the last week) and used or expired domain codes (the daily limit needs only the last day).
-- **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
-- **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.
-- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
-- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
-- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
-- **Make the first super admin on production** with `npm run staff:super-admin`, with `DATABASE_URL` set to production's direct URL in the shell, then sign in and turn on two-step verification at once: until then, anyone who learns the password could turn it on with their own phone. Write down how support checks who someone is before resetting their two-step.
-- **Users' own security changes aren't in the audit log** (password, email and two-step changes they make themselves); the security emails cover them. Add them if support needs the history.
-- **The audit log can't be trimmed:** its trigger refuses deletes. If a retention period is ever needed, a migration has to drop the trigger for the clean-up.
-- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
-- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
-- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
-- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
-- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
-- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
-
-## Completed milestones
 
 ### Milestone 15, team
 
