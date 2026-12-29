@@ -39,7 +39,7 @@ test("a token works once, and using it removes the user's other tokens of that k
   const older = await createEmailToken(user, "verify_email", 24);
   const newer = await createEmailToken(user, "verify_email", 24);
 
-  assert.deepEqual(await useEmailToken(older, "verify_email"), { userId: user.id, email: user.email });
+  assert.deepEqual(await useEmailToken(older, "verify_email"), { userId: user.id, email: user.email, newEmail: null });
   assert.equal(await useEmailToken(older, "verify_email"), null, "used already");
   assert.equal(await useEmailToken(newer, "verify_email"), null, "the newer one went too");
   assert.equal(await db.emailToken.count({ where: { userId: user.id } }), 0);
