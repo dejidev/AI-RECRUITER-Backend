@@ -53,19 +53,26 @@ ALTER TABLE "Invitation" ADD CONSTRAINT "Invitation_answer_check" CHECK (("statu
 ALTER TABLE "Invitation" ADD CONSTRAINT "Invitation_expiry_check" CHECK ("expiresAt" > "createdAt");
 
 -- The sender is a member of the account, and the lead (if any) a lead hiring manager in it.
+-- Each is checked when it's set or the account changes, not when deleting a member clears
+-- an invitation's lead (ON DELETE SET NULL) while that member's own invitations go too.
 CREATE FUNCTION "Invitation_check_members"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM "Membership" m WHERE m."id" = NEW."invitedById" AND m."accountId" = NEW."accountId") THEN
-    RAISE EXCEPTION 'An invitation''s sender must be a member of its account'
-      USING ERRCODE = 'check_violation', CONSTRAINT = 'Invitation_sender_in_account';
+  IF TG_OP = 'INSERT' OR NEW."invitedById" IS DISTINCT FROM OLD."invitedById" OR NEW."accountId" IS DISTINCT FROM OLD."accountId" THEN
+    IF NOT EXISTS (SELECT 1 FROM "Membership" m WHERE m."id" = NEW."invitedById" AND m."accountId" = NEW."accountId") THEN
+      RAISE EXCEPTION 'An invitation''s sender must be a member of its account'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'Invitation_sender_in_account';
+    END IF;
   END IF;
-  IF NEW."leadId" IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM "Membership" m
-    WHERE m."id" = NEW."leadId" AND m."accountId" = NEW."accountId" AND m."role" = 'lead_hiring_manager'
-    FOR SHARE
-  ) THEN
-    RAISE EXCEPTION 'An invitation''s lead must be a lead hiring manager in its account'
-      USING ERRCODE = 'check_violation', CONSTRAINT = 'Invitation_lead_in_account';
+  IF NEW."leadId" IS NOT NULL
+     AND (TG_OP = 'INSERT' OR NEW."leadId" IS DISTINCT FROM OLD."leadId" OR NEW."accountId" IS DISTINCT FROM OLD."accountId") THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM "Membership" m
+      WHERE m."id" = NEW."leadId" AND m."accountId" = NEW."accountId" AND m."role" = 'lead_hiring_manager'
+      FOR SHARE
+    ) THEN
+      RAISE EXCEPTION 'An invitation''s lead must be a lead hiring manager in its account'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'Invitation_lead_in_account';
+    END IF;
   END IF;
   RETURN NEW;
 END

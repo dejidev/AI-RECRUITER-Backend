@@ -32,3 +32,32 @@ export function invitationMessage(input: {
     footer: ["If you weren't expecting this, ignore this email: nothing happens unless you accept."],
   });
 }
+
+/** Sent to both sides when ownership moves: the new owner, and the previous one (now an admin). */
+export function ownershipTransferredMessage(input: {
+  accountName: string;
+  previousOwnerName: string;
+  newOwnerName: string;
+  to: "previous" | "new";
+}): Message {
+  if (input.to === "new") {
+    return render({
+      subject: `You're now the owner of ${input.accountName} on AI Recruiter`,
+      paragraphs: [
+        "Hello,",
+        `${input.previousOwnerName} made you the owner of ${input.accountName}. They're now an admin of it.`,
+        "As the owner, nobody can remove you, and only you can close the account or make someone else its owner.",
+      ],
+      footer: ["You're receiving this because ownership of a hiring account changed."],
+    });
+  }
+  return render({
+    subject: `You made ${input.newOwnerName} the owner of ${input.accountName}`,
+    paragraphs: [
+      "Hello,",
+      `You made ${input.newOwnerName} the owner of ${input.accountName} on AI Recruiter. You're now an admin of it.`,
+      `If it wasn't you, someone knows your password: set a new one now at ${frontendLink("/forgot-password")}`,
+    ],
+    footer: ["You're receiving this because ownership of a hiring account changed."],
+  });
+}

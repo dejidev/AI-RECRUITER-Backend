@@ -108,7 +108,9 @@ test("only the invited address can answer, once, while the invitation is open", 
 
   // Cancelled and expired links end too, and an accepted one works once.
   const again = await inviteAndRead(accountId, owner.accessToken, { email, role: "team_member" });
-  await db.invitation.update({ where: { id: again.invitationId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  // Made a week ago (a database check keeps the expiry after the creation time).
+  const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000);
+  await db.invitation.update({ where: { id: again.invitationId }, data: { createdAt: weekAgo, expiresAt: new Date(Date.now() - 1000) } });
   const expired = await answer(again.token, "accept", invitee.accessToken);
   assert.equal(expired.status, 410);
   assert.match(expired.body.error.message, /expired/);

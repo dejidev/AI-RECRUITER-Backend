@@ -17,7 +17,7 @@ Decisions for this milestone:
 - **An individual's account has no other members**, as it's one person hiring for themselves: invitations to one are refused.
 - **Accepting needs a signed-in user with the invited address.** Accepting also confirms that address if it wasn't yet, as the link proves the mailbox is theirs; someone new signs up from the invitation page first. Staff can't join. Someone already in the account gets `409`.
 - **Limits against using invitations to send spam:** the inviter's own email must be confirmed; an account has at most 50 pending invitations and sends at most 100 new ones a day; each invitation is sent at most 4 times, 10 minutes apart.
-- **Removing a member, or leaving, takes effect at once**, as every request checks the membership. Their pending invitations are cancelled. The owner can't leave or be removed: they transfer ownership first. Handing a removed member's jobs to the remover (plan) comes with jobs, in milestone 18.
+- **Removing a member, or leaving, takes effect at once**, as every request checks the membership. Their invitations are deleted with them. The owner can't leave or be removed: they transfer ownership first. Handing a removed member's jobs to the remover (plan) comes with jobs, in milestone 17.
 - **Transferring ownership needs the owner's password.** The member chosen becomes owner and the old owner becomes an admin, in one transaction; the new owner's limit of 5 owned accounts applies. Both are emailed.
 
 | Task | Status | Notes |
@@ -25,13 +25,32 @@ Decisions for this milestone:
 | 1. The permission map, leads, and the members list | Done | `lib/account-permissions.ts` lists each role's permissions; `requireAccountPermission` replaces `requireAccountRole`, and its `403` says who may ("Only the owner or an admin of the hiring account can do this"). `Membership.leadId` (migration `add_membership_leads`): a check allows it only on team members, a trigger that it's a lead in the same account, and another clears it when the lead gets another role. `GET /v1/accounts/:accountId/members` (any member, paged) in `services/members.service.ts`. `test/members.test.ts`. |
 | 2. Sending invitations: send, list, cancel, resend | Done | `Invitation` (migration `add_invitations`; the database checks the role isn't owner, one pending invitation per address, and that the sender and lead are in the account). `POST` and `GET /v1/accounts/:accountId/invitations`, `DELETE …/:invitationId` and `POST …/:invitationId/resend` in `services/invitations.service.ts`, and the `email.invitation` job. Links are `<id>.<HMAC>` (`lib/tokens.ts`). `test/invitations.test.ts`. |
 | 3. Answering invitations: see, accept, decline | Done | `GET /v1/invitations/:token` (public), `POST …/accept` and `…/decline` (signed in with the invited address). A link that ended answers `410` saying how. `test/accept-invitation.test.ts`, which also has the "done when" test. |
-| 4. Changing roles, removing members, leaving | Planned | |
-| 5. Transferring ownership | Planned | |
-| 6. Docs, and the "done when" test | Planned | |
+| 4. Changing roles, removing members, leaving | Done | `PATCH` and `DELETE /v1/accounts/:accountId/members/:memberId` and `POST …/leave` in `services/members.service.ts`. A lower role cancels the pending invitations the member could no longer send. Removing deletes the membership; the database removes their invitations and clears their team's lead. Removing a lead first failed: clearing the lead on their own invitations made the invitation trigger check a sender being deleted, so it now checks only what changes (fixed in `add_invitations` before it reached `master`). `test/manage-members.test.ts`. |
+| 5. Transferring ownership | Done | `POST /v1/accounts/:accountId/transfer-ownership` with the owner's password, and the `email.ownership-transferred` job (one email to each side). Transactions now get the same time limits as connections and queries (`lib/db.ts`): Prisma's 2-second default failed requests on the slow local connection. `test/transfer-ownership.test.ts`. |
+| 6. Docs, and the "done when" test | Done | The plan's role checks, invitation links and team endpoints say what was built; the README covers teams and the `/invitation` page. Migrations applied to `dev`. |
+
+The "done when" test, and the other team rules with theirs:
+
+| Rule | Tests |
+| --- | --- |
+| An owner invites a lead hiring manager, who invites a team member | `test/accept-invitation.test.ts` ("done when": both sign in with the invited address and accept; the team member joins the lead's team) |
+| Each role has the permissions of the roles below it, and more | `test/members.test.ts` |
+| Members invite and manage only those ranked below them; leads only their own team | `test/invitations.test.ts`, `test/manage-members.test.ts` |
+| A team member's lead is a lead in the same account, and is cleared when that lead leaves or gets another role | `test/members.test.ts`, `test/invitations.test.ts`, `test/accept-invitation.test.ts` (the database's checks and triggers) |
+| Inviting needs a confirmed email; one pending invitation per address; at most 50 pending and 100 a day; individuals have no team | `test/invitations.test.ts` |
+| Resending sends the same link, at most 4 times, 10 minutes apart | `test/invitations.test.ts` |
+| Only links this server made work, only for the invited address, once, within 7 days | `test/invitations.test.ts`, `test/accept-invitation.test.ts` |
+| Accepting confirms the address; staff can't join | `test/accept-invitation.test.ts` |
+| Removing a member and leaving end access at once; the owner can do neither | `test/manage-members.test.ts` |
+| Transferring ownership needs the password, makes the owner an admin, keeps the 5-account limit and emails both | `test/transfer-ownership.test.ts` |
 
 ## Notes for later
 
 - **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
+- **A removed member's jobs should pass to whoever removed them** (plan), once jobs exist (milestone 17).
+- **Nobody is told when an invitation is accepted or declined, or when a member is removed.** In-app notifications (milestone 26) can cover it.
+- **Invitation emails carry names users typed** (the account's and the inviter's). The confirmed-email rule and the limits make spam costly; if invitations are misused anyway, add a way to report them.
+- **Answered, cancelled and expired invitations stay.** The daily clean-up job, when it exists, should delete those older than 90 days (the daily limit only needs the last day).
 - **Domains are whole host names:** `careers.acme.ng` and `acme.ng` count as different domains. Milestone 16's domain verification should decide whether a work email at `acme.ng` verifies an account whose website is on a subdomain; matching the registrable domain needs the public suffix list (`.com.ng`, `.co.uk`).
 - **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
 - **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.

@@ -84,3 +84,22 @@ export const invitationPreviewBody = z
     expiresAt: z.iso.datetime(),
   })
   .meta({ id: "InvitationPreview" });
+
+export const updateMemberBody = z
+  .strictObject({
+    role: z.enum(INVITABLE_ROLES).optional().meta({ description: "A role below your own. The owner role moves only by transfer." }),
+    leadId: id.nullable().optional().meta({
+      description: "For a team member: the membership id of the lead hiring manager they report to; `null` for none.",
+    }),
+  })
+  .refine((body) => body.role !== undefined || body.leadId !== undefined, { message: "send role, leadId or both" })
+  .meta({ id: "UpdateMember" });
+export type UpdateMemberInput = z.infer<typeof updateMemberBody>;
+
+export const transferOwnershipBody = z
+  .strictObject({
+    memberId: id.meta({ description: "The membership id of the member to make owner." }),
+    password: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),
+  })
+  .meta({ id: "TransferOwnership" });
+export type TransferOwnershipInput = z.infer<typeof transferOwnershipBody>;

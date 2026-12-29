@@ -13,6 +13,11 @@ import { PrismaClient } from "../generated/prisma/client.js";
  * settings such as `statement_timeout` (checked 28 December 2026). A query that hits the
  * limit fails at once, and its connection is closed rather than reused, but the database
  * may finish running it.
+ *
+ * Transactions get the same limits: waiting for a connection to start one can take as long
+ * as connecting, and the whole transaction as long as one query. Prisma's own defaults (2
+ * and 5 seconds) failed requests with "Unable to start a transaction in the given time" on
+ * the slow connection (29 December 2026).
  */
 export const DB_TIME_LIMITS = { connectMs: 60_000, queryMs: 30_000 };
 
@@ -23,6 +28,7 @@ export function createDb(limits = DB_TIME_LIMITS, connectionString = env.DATABAS
       connectionTimeoutMillis: limits.connectMs,
       query_timeout: limits.queryMs,
     }),
+    transactionOptions: { maxWait: limits.connectMs, timeout: limits.queryMs },
   });
 }
 

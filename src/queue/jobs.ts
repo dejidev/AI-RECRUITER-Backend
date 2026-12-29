@@ -36,6 +36,8 @@ export interface JobData {
   "email.two-step": { userId: string; event: TwoStepEvent };
   /** Emails an invitation to join a hiring account to the address it is for. */
   "email.invitation": { invitationId: string };
+  /** Tells the new owner, or the previous one, that a hiring account's ownership moved. */
+  "email.ownership-transferred": { accountId: string; previousOwnerId: string; newOwnerId: string; to: "previous" | "new" };
 }
 
 export type JobName = keyof JobData;
@@ -60,4 +62,5 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.email-change-undone": EMAIL,
   "email.two-step": EMAIL,
   "email.invitation": EMAIL,
+  "email.ownership-transferred": EMAIL,
 };
