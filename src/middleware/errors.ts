@@ -23,6 +23,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     // Only unexpected errors go to Sentry; 4xx answers are the client's to fix.
     reportError(err, { request_id: String(req.id) });
   }
+  if (error.retryAfterSeconds !== undefined) res.setHeader("Retry-After", String(error.retryAfterSeconds));
   res.status(error.status).json({
     error: { code: error.code, message: error.message, details: error.details, requestId: req.id },
   });

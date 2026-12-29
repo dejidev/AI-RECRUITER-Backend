@@ -36,6 +36,21 @@ export function signUpAttemptMessage(): Message {
   });
 }
 
+/** Sent when wrong passwords lock an account's sign-in. */
+export function accountLockedMessage(minutes: number): Message {
+  return render({
+    subject: `Signing in to your account is paused for ${minutes} minutes`,
+    paragraphs: [
+      "Hello,",
+      `Someone got the password of your AI Recruiter account wrong 10 times in a row, so signing in with it is paused for ${minutes} minutes.`,
+      `If it was you, wait, or set a new password now: ${frontendLink("/forgot-password")}`,
+    ],
+    footer: [
+      "If it wasn't you: those tries failed, so nobody got in with them. If you use the same password on another site, change it there.",
+    ],
+  });
+}
+
 /** How long a password reset link works. */
 export const RESET_PASSWORD_HOURS = 1;
 

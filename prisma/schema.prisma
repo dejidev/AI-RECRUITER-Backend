@@ -87,6 +87,20 @@ model Session {
 }
 
 /// What an email link is for. Password resets and email changes add theirs later.
+/// Failed sign-ins, for the lockout (src/services/sign-in-throttle.service.ts): one row per
+/// email address and per IP address that failed lately.
+model SignInThrottle {
+  /// "email:<SHA-256 of the address>", so the table holds no addresses, or "ip:<address>".
+  key           String    @id
+  /// Failures since the count last started again (after 15 minutes without one).
+  failures      Int
+  lastFailureAt DateTime  @db.Timestamptz(3)
+  /// Signing in is refused until then.
+  lockedUntil   DateTime? @db.Timestamptz(3)
+
+  @@index([lastFailureAt])
+}
+
 enum EmailTokenPurpose {
   verify_email
   reset_password

@@ -54,15 +54,18 @@ const CODE_FOR_STATUS: Partial<Record<number, ErrorCode>> = {
 export class HttpError extends Error {
   readonly code: ErrorCode;
   readonly details: ErrorDetail[] | undefined;
+  /** Sent as the Retry-After header: seconds to wait before trying again. */
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(
     readonly status: number,
     message: string,
-    options: { code?: ErrorCode; details?: ErrorDetail[] } = {},
+    options: { code?: ErrorCode; details?: ErrorDetail[]; retryAfterSeconds?: number } = {},
   ) {
     super(message);
     this.code =
       options.code ?? CODE_FOR_STATUS[status] ?? (status >= 500 ? "INTERNAL_ERROR" : "BAD_REQUEST");
     this.details = options.details;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }

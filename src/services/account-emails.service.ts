@@ -1,4 +1,5 @@
 import {
+  accountLockedMessage,
   passwordChangedMessage,
   RESET_PASSWORD_HOURS,
   resetPasswordMessage,
@@ -9,6 +10,7 @@ import {
 import { db } from "../lib/db.js";
 import { emailSender } from "../lib/email.js";
 import { createEmailToken } from "./email-tokens.service.js";
+import { LOCK_MINUTES } from "./sign-in-throttle.service.js";
 
 /*
  * The emails about an account, sent by the worker's email jobs (src/queue/handlers.ts).
@@ -64,6 +66,17 @@ export async function sendPasswordChangedEmail(
   const { id } = await emailSender.send(
     { to: user.email, ...passwordChangedMessage(how) },
     { idempotencyKey: `password-changed/${jobId}` },
+  );
+  return { sent: true, emailId: id };
+}
+
+/** Tells the owner that wrong passwords locked their account's sign-in. */
+export async function sendAccountLockedEmail(userId: string, jobId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  const { id } = await emailSender.send(
+    { to: user.email, ...accountLockedMessage(LOCK_MINUTES) },
+    { idempotencyKey: `account-locked/${jobId}` },
   );
   return { sent: true, emailId: id };
 }

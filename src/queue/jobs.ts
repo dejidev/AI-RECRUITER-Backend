@@ -16,6 +16,8 @@ export interface JobData {
   "email.password-reset": { userId: string };
   /** Tells an account's owner that its password was reset or changed. */
   "email.password-changed": { userId: string; how: "reset" | "change" };
+  /** Tells an account's owner that wrong passwords locked its sign-in. */
+  "email.account-locked": { userId: string };
 }
 
 export type JobName = keyof JobData;
@@ -32,4 +34,5 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.sign-up-attempt": EMAIL,
   "email.password-reset": EMAIL,
   "email.password-changed": EMAIL,
+  "email.account-locked": EMAIL,
 };

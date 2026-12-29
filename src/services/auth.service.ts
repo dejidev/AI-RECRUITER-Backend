@@ -6,6 +6,12 @@ import { hashPassword, verifyPassword } from "../lib/password.js";
 import { sendJob, sendJobOnce } from "../lib/queue.js";
 import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { checkNewPassword } from "./passwords.service.js";
+import {
+  checkSignInAllowed,
+  clearSignInFailures,
+  LOCK_MINUTES,
+  recordFailedSignIn,
+} from "./sign-in-throttle.service.js";
 import { reportError } from "../lib/sentry.js";
 import {
   type AccessClaims,
@@ -124,6 +130,8 @@ export async function resetPassword(input: { token: string; password: string }):
     db.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } }),
     db.session.deleteMany({ where: { userId } }),
   ]);
+  // The link proves who they are, so a sign-in lock on the address ends too.
+  await clearSignInFailures(used.email);
   await queueEmail(() => sendJob("email.password-changed", { userId, how: "reset" }), "reset-password");
 }
 
@@ -154,13 +162,25 @@ let dummyHash: Promise<string> | undefined;
 
 /** Checks the email and password, then starts a session on this device. */
 export async function signIn(input: { email: string; password: string }, device: Device): Promise<SignedIn> {
+  // Before the password is checked, so a locked account can't be guessed at.
+  await checkSignInAllowed(input.email, device.ipAddress);
   const user = await db.user.findUnique({ where: { email: input.email } });
   // An unknown email still costs one password check, so the answer's timing doesn't
   // tell whether the address has an account.
   const matches = await verifyPassword(input.password, user?.passwordHash ?? (await (dummyHash ??= hashPassword(""))));
   if (!user || !matches) {
+    const { emailLocked } = await recordFailedSignIn(input.email, device.ipAddress);
+    if (emailLocked && user) {
+      // Not waited for, so a lock on an account takes as long as one on an unknown email.
+      const userId = user.id;
+      void queueEmail(
+        () => sendJobOnce("email.account-locked", { userId }, { key: userId, seconds: LOCK_MINUTES * 60 }),
+        "sign-in",
+      );
+    }
     throw new HttpError(401, "Wrong email or password", { code: "INVALID_CREDENTIALS" });
   }
+  await clearSignInFailures(input.email);
   // Only said once the password is right, so it reveals nothing to a guesser.
   if (user.status !== "active") {
     throw new HttpError(403, `This account is ${user.status}`, { code: "ACCOUNT_DISABLED" });

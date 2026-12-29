@@ -39,6 +39,13 @@ const setsRefreshCookie = requestIdHeaders.extend({
   }),
 });
 
+const retryAfter = requestIdHeaders.extend({
+  "Retry-After": z.string().meta({
+    description: "Seconds to wait before trying again.",
+    header: { id: "Retry-After" },
+  }),
+});
+
 const clearsRefreshCookie = requestIdHeaders.extend({
   "Set-Cookie": z.string().meta({ description: "Removes the refresh token cookie." }),
 });
@@ -84,7 +91,13 @@ export const authPaths: ZodOpenApiPathsObject = {
           "SignInRefused",
           "The password is right but the account can't sign in: `ACCOUNT_DISABLED` (suspended or banned), or `FORBIDDEN` (staff, until two-step verification is built).",
         ),
-        429: errorResponses.rateLimited,
+        429: {
+          ...errorResponse(
+            "SignInPaused",
+            "`RATE_LIMITED`: too many requests, or too many failed sign-ins for this email or from this IP address. After 5 failures for an email each try waits longer (1, 2, 4... seconds); after 10, signing in is paused for 15 minutes and the account's owner is emailed. Unknown emails are counted the same way. Wait for `Retry-After`, or reset the password, which ends the pause.",
+          ),
+          headers: retryAfter,
+        },
         500: errorResponses.internalError,
       },
     },
