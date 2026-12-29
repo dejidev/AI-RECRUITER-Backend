@@ -177,7 +177,7 @@ test("people see and withdraw their own requests, have at most 10 pending, and a
   assert.match(tooMany.body.error.message, /10 requests waiting/);
 });
 
-test("a confirmed work email at a verified account's domain joins at once, as a team member", async () => {
+test("done when: a matching work email is approved automatically (a confirmed address at a verified account's domain)", async () => {
   const domain = `join-${randomUUID().slice(0, 8)}.example.ng`;
   const at = (name: string) => {
     const address = `${name}@${domain}`;

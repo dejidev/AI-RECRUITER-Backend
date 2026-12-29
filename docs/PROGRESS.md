@@ -25,15 +25,32 @@ Decisions for this milestone:
 | 3. Automatic approval for a matching work email | Done | In `askToJoin`: approved as a team member at once, and the owner and admins are told who joined and why. A request made before the account was verified is replaced. Same test file. |
 | 4. Agency clients | Done | `GET` (any member), `POST`, `PATCH`, `DELETE …/clients` (new permission `clients.manage`: leads and above) in `services/clients.service.ts`. `AgencyClient` (migration `add_agency_clients_and_pipeline_template`): a unique index on the agency and `lower(name)`, and a trigger that the account is an agency. Tests: `test/clients.test.ts`. |
 | 5. The pipeline template | Done | `GET` (any member), `PUT` and `DELETE …/pipeline-template` (new permission `pipeline.manage`: owner and admins). Stage types and the defaults are in `lib/pipeline.ts` for milestone 18; the template is `HiringAccount.pipelineTemplate`, null for the defaults (sending the defaults stores null). Tests: `test/pipeline-template.test.ts`. |
-| 6. Docs, and the "done when" test | Planned | |
+| 6. Docs, and the "done when" test | Done | The plan's data model and account endpoints say what was built; the README covers joining and domain verification. Migrations applied to `dev`. |
+
+The "done when" test, and the other rules with theirs:
+
+| Rule | Tests |
+| --- | --- |
+| A matching work email is approved automatically: a confirmed address at a verified account's domain joins at once as a team member | `test/join-requests.test.ts` ("done when": not before the account is verified, nor for other domains, subdomains or unconfirmed addresses; the owner is told) |
+| A domain is verified by a code sent to an address at exactly it, or by the caller's own confirmed address there; codes end after 30 minutes, 5 wrong tries, or a newer domain; 5 a day | `test/domain-verification.test.ts` |
+| A new domain ends domain verification; other changes keep it | `test/domain-verification.test.ts` |
+| Asking to join needs a confirmed email; one pending request per account, 10 in all, 7 days after a rejection | `test/join-requests.test.ts` |
+| The owner and admins approve with a role below their own, or reject; both sides are emailed | `test/join-requests.test.ts` |
+| Joining another way closes pending requests and invitations | `test/join-requests.test.ts` |
+| Only agencies have clients; leads and above manage them; names unique in any case; at most 500 | `test/clients.test.ts` |
+| The pipeline template starts as the defaults; owners and admins set stages within the rules or go back | `test/pipeline-template.test.ts` |
 
 ## Notes for later
 
-- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
+- **Before sending real email:** the Resend account exists (its API key is only in the local `.env`). Verify a domain there (Resend's free test sender only delivers to the account owner's address), then set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker on the host. Make a new key for the host rather than copying the local one.
 - **A removed member's jobs should pass to whoever removed them** (plan), once jobs exist (milestone 17).
 - **Nobody is told when an invitation is accepted or declined, or when a member is removed.** In-app notifications (milestone 26) can cover it.
 - **Invitation emails carry names users typed** (the account's and the inviter's). The confirmed-email rule and the limits make spam costly; if invitations are misused anyway, add a way to report them.
-- **Answered, cancelled and expired invitations stay.** The daily clean-up job, when it exists, should delete those older than 90 days (the daily limit only needs the last day).
+- **Owners can't turn off joining by email domain.** A verified account takes anyone with a confirmed address at its domain, as Slack does; ex-staff whose mailbox still works could join, and an admin removes them. Add a setting if customers ask.
+- **Pending join requests never expire**, and with 10 at most per person, someone could wait on accounts that never answer; they can withdraw. Expire them after 30 days if it happens, with the daily clean-up job.
+- **A deleted agency client** may be named by jobs once jobs exist (milestone 17): decide then whether deleting one is refused or leaves the jobs without a client.
+- **Renaming a verified account isn't checked.** Staff tools (milestone 36) should flag name changes on verified accounts, so a verified badge can't be moved to another name.
+- **Answered, cancelled and expired invitations stay.** The daily clean-up job, when it exists, should delete those older than 90 days (the daily limit only needs the last day), and the same for answered join requests (the 7-day wait needs only the last week) and used or expired domain codes (the daily limit needs only the last day).
 - **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
 - **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.
 - **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
