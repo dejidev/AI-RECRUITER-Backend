@@ -88,7 +88,7 @@ export const authPaths: ZodOpenApiPathsObject = {
       tags: ["Auth"],
       summary: "Sign in with email and password",
       description:
-        "Starts a session on this device. Returns an access token and the user, and sets the refresh token cookie. If the account has two-step verification on, a right password answers `202` with a challenge instead: send it with a code from the authenticator app to `/v1/auth/sign-in/two-step`.",
+        "Starts a session on this device. Returns an access token and the user, and sets the refresh token cookie. If the account has two-step verification on, a right password answers `202` with a challenge instead: send it with a code from the authenticator app to `/v1/auth/sign-in/two-step`. Staff must turn two-step on: until they do, their staff tools answer `TWO_STEP_REQUIRED`. Staff sessions end 12 hours after signing in.",
       requestBody: { required: true, ...json(signInBody) },
       responses: {
         200: { ...jsonResponse("Signed in.", signedInBody), headers: setsSignInCookies },
@@ -100,7 +100,7 @@ export const authPaths: ZodOpenApiPathsObject = {
         ),
         403: errorResponse(
           "SignInRefused",
-          "The password is right but the account can't sign in: `ACCOUNT_DISABLED` (suspended or banned), or `FORBIDDEN` (staff, until two-step verification is built).",
+          "The password is right but the account is suspended or banned: `ACCOUNT_DISABLED`.",
         ),
         429: {
           ...errorResponse(

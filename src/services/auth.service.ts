@@ -1,4 +1,4 @@
-import { Prisma, type User } from "../generated/prisma/client.js";
+import { Prisma, type User, type UserKind } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { fieldError, HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
@@ -35,14 +35,20 @@ export interface Device {
 export interface Tokens {
   accessToken: string;
   refreshToken: string;
+  /** When the session ends unless refreshed first (for staff, however often it is). */
+  sessionExpiresAt: Date;
 }
 
 export interface SignedIn extends Tokens {
   user: User;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-export const sessionExpiry = (from = new Date()) => new Date(from.getTime() + SESSION_DAYS * DAY_MS);
+const HOUR_MS = 60 * 60 * 1000;
+/** Staff sessions end this long after signing in; refreshing doesn't extend them. */
+export const STAFF_SESSION_HOURS = 12;
+/** A session's end: 30 days from now for members, 12 hours for staff. */
+export const sessionExpiry = (kind: UserKind, from = new Date()) =>
+  new Date(from.getTime() + (kind === "staff" ? STAFF_SESSION_HOURS : SESSION_DAYS * 24) * HOUR_MS);
 
 /**
  * At most one verification email a minute per account, from sign-up or asking again, and
@@ -188,10 +194,8 @@ export async function signIn(
   if (user.status !== "active") {
     throw new HttpError(403, `This account is ${user.status}`, { code: "ACCOUNT_DISABLED" });
   }
-  // Staff must use two-step at every sign-in, which milestone 13 requires.
-  if (user.kind === "staff") {
-    throw new HttpError(403, "Staff accounts can't sign in yet");
-  }
+  // Staff without two-step sign in with the password only to turn it on: their staff
+  // tools stay closed until they do (requireStaff).
   if (user.twoStepEnabledAt) return startChallenge(user.id);
   await clearSignInFailures(input.email);
   return finishSignIn(user, device, deviceCookie);
@@ -284,15 +288,20 @@ export async function userForSession(claims: AccessClaims): Promise<User | null>
 async function startSession(user: User, device: Device): Promise<SignedIn & { sessionId: string }> {
   const tokenSecret = newTokenSecret();
   const session = await db.session.create({
-    data: { userId: user.id, tokenSecret, expiresAt: sessionExpiry(), ...device },
+    data: { userId: user.id, tokenSecret, expiresAt: sessionExpiry(user.kind), ...device },
   });
-  return { user, sessionId: session.id, ...tokensFor(user, session.id, session.generation, tokenSecret) };
+  return { user, sessionId: session.id, ...tokensFor(user, session, session.generation) };
 }
 
-function tokensFor(user: User, sessionId: string, generation: number, tokenSecret: Uint8Array): Tokens {
+function tokensFor(
+  user: User,
+  session: { id: string; tokenSecret: Uint8Array; expiresAt: Date },
+  generation: number,
+): Tokens {
   return {
-    accessToken: signAccessToken({ userId: user.id, sessionId, staff: user.kind === "staff" }),
-    refreshToken: makeRefreshToken(sessionId, generation, tokenSecret),
+    accessToken: signAccessToken({ userId: user.id, sessionId: session.id, staff: user.kind === "staff" }),
+    refreshToken: makeRefreshToken(session.id, generation, session.tokenSecret),
+    sessionExpiresAt: session.expiresAt,
   };
 }
 
@@ -306,8 +315,8 @@ export const REFRESH_GRACE_MS = 10_000;
 const signInAgain = () => new HttpError(401, "Your session has ended. Please sign in again");
 
 /**
- * Swaps a refresh token for a new one and a new access token, and keeps the session
- * going for another 30 days. An older token of the session coming back means someone
+ * Swaps a refresh token for a new one and a new access token, and keeps a member's session
+ * going for another 30 days (a staff session still ends 12 hours after signing in). An older token of the session coming back means someone
  * has a copy of it, so every session of that user is ended.
  */
 export async function refresh(token: string): Promise<Tokens> {
@@ -329,19 +338,20 @@ export async function refresh(token: string): Promise<Tokens> {
 
   if (presented.generation === session.generation) {
     const next = session.generation + 1;
+    const expiresAt = session.user.kind === "staff" ? session.expiresAt : sessionExpiry(session.user.kind, now);
     // Only if no other refresh moved the session on since it was read.
     const { count } = await db.session.updateMany({
       where: { id: session.id, generation: session.generation },
-      data: { generation: next, refreshedAt: now, expiresAt: sessionExpiry(now) },
+      data: { generation: next, refreshedAt: now, expiresAt },
     });
-    if (count === 1) return tokensFor(session.user, session.id, next, session.tokenSecret);
+    if (count === 1) return tokensFor(session.user, { ...session, expiresAt }, next);
     // Another refresh with this token just won; this one is now the slower tab.
     return refresh(token);
   }
 
   const justReplaced =
     presented.generation === session.generation - 1 && now.getTime() - session.refreshedAt.getTime() < REFRESH_GRACE_MS;
-  if (justReplaced) return tokensFor(session.user, session.id, session.generation, session.tokenSecret);
+  if (justReplaced) return tokensFor(session.user, session, session.generation);
 
   if (presented.generation < session.generation) {
     await db.session.deleteMany({ where: { userId: session.userId } });

@@ -1,7 +1,7 @@
 import type { Request, RequestHandler, Response } from "express";
 import { requireCaptcha } from "../lib/captcha.js";
 import { HttpError } from "../lib/http.js";
-import { ACCESS_TOKEN_SECONDS, SESSION_DAYS } from "../lib/tokens.js";
+import { ACCESS_TOKEN_SECONDS } from "../lib/tokens.js";
 import { authOf } from "../middleware/auth.js";
 import {
   FORGOT_PASSWORD_MESSAGE,
@@ -35,8 +35,12 @@ export const DEVICE_COOKIE = "device_id";
 export const DEVICE_COOKIE_PATH = "/v1/auth/sign-in";
 const DEVICE_COOKIE_DAYS = 365;
 
-function setRefreshCookie(res: Response, token: string) {
-  res.cookie(REFRESH_COOKIE, token, { ...cookieOptions, maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
+/** The refresh cookie, kept until the session ends. */
+function setRefreshCookie(res: Response, tokens: authService.Tokens) {
+  res.cookie(REFRESH_COOKIE, tokens.refreshToken, {
+    ...cookieOptions,
+    maxAge: Math.max(0, tokens.sessionExpiresAt.getTime() - Date.now()),
+  });
 }
 
 function clearRefreshCookie(res: Response) {
@@ -96,7 +100,7 @@ export const signInTwoStep: RequestHandler = async (req, res) => {
 
 /** Sets the sign-in cookies and sends the access token and the user. */
 function sendSignedIn(res: Response, result: authService.SignedIn & { deviceCookie: string }) {
-  setRefreshCookie(res, result.refreshToken);
+  setRefreshCookie(res, result);
   res.cookie(DEVICE_COOKIE, result.deviceCookie, {
     ...cookieOptions,
     path: DEVICE_COOKIE_PATH,
@@ -110,7 +114,7 @@ export const refresh: RequestHandler = async (req, res) => {
   try {
     if (!token) throw new HttpError(401, "Your session has ended. Please sign in again");
     const result = await authService.refresh(token);
-    setRefreshCookie(res, result.refreshToken);
+    setRefreshCookie(res, result);
     res.json(accessToken(result.accessToken));
   } catch (err) {
     // A refused token is no use to keep.

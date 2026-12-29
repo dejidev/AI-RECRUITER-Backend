@@ -112,7 +112,8 @@ test("sign-in returns an access token, the user and a refresh cookie, and record
   assert.ok(cookie.attrs.has("secure"), "Secure");
   assert.equal(cookie.attrs.get("samesite"), "Strict");
   assert.equal(cookie.attrs.get("path"), "/v1/auth/refresh");
-  assert.equal(cookie.attrs.get("max-age"), String(30 * 24 * 60 * 60));
+  const maxAge = Number(cookie.attrs.get("max-age"));
+  assert.ok(Math.abs(maxAge - 30 * 24 * 60 * 60) < 60, `kept for the session's 30 days (${maxAge} seconds)`);
 });
 
 test("a wrong password and an unknown email get the same answer", async () => {
@@ -130,7 +131,7 @@ test("a wrong password and an unknown email get the same answer", async () => {
   }
 });
 
-test("suspended, banned and staff accounts can't sign in, and say so only to the right password", async () => {
+test("suspended and banned accounts can't sign in, and say so only to the right password", async () => {
   const email = emails.next();
   await signUp({ name: "Ada Obi", email, password: PASSWORD });
 
@@ -142,11 +143,6 @@ test("suspended, banned and staff accounts can't sign in, and say so only to the
     assert.equal(res.body.error.message, `This account is ${status}`);
     assert.equal((await signIn({ email, password: "wrong password here" })).status, 401);
   }
-
-  await db.user.update({ where: { email }, data: { status: "active", kind: "staff" } });
-  const staff = await signIn({ email, password: PASSWORD });
-  assert.equal(staff.status, 403);
-  assert.equal(staff.body.error.code, "FORBIDDEN");
 
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   assert.equal(await db.session.count({ where: { userId: user.id } }), 0, "no session was started");

@@ -22,7 +22,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Staff tables, permissions and `requireStaff` | Done | `StaffRole` and `StaffProfile` (migration `add_staff`; the database checks permission names' shape, and that everyone who isn't a super admin has a role). `lib/permissions.ts` lists the 13 permissions the plan's admin endpoints need. `middleware/staff.ts` (`requireStaff`) and `services/staff.service.ts`. `GET /v1/admin/me` (your role and permissions, for the admin console) and `GET /v1/admin/permissions` (super admins). New error code `TWO_STEP_REQUIRED`. `test/staff.test.ts`, with a `test/staff.ts` helper that makes staff users. |
-| 2. Staff sign-in: required two-step, 12-hour sessions | Planned | |
+| 2. Staff sign-in: required two-step, 12-hour sessions | Done | Sign-in no longer refuses staff. With two-step on, it answers with a challenge as for anyone; without it, the session can only turn it on. `sessionExpiry` takes the user's kind: 12 hours for staff, kept at each refresh. The refresh cookie now lasts until the session's end instead of a fixed 30 days. `test/staff-sign-in.test.ts`; the staff case left `test/auth.test.ts`. |
 | 3. The audit log, and resetting a user's two-step | Planned | |
 | 4. Reading the audit log | Planned | |
 | 5. The super admin script | Planned | |
