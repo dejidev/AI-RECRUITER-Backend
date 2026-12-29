@@ -77,6 +77,71 @@ export async function enableTwoStep(user: User, input: { password: string; code:
   return { recoveryCodes };
 }
 
+/** Uses a recovery code: true if it was one of the user's, and it's now gone. */
+export async function useRecoveryCode(userId: string, typed: string): Promise<boolean> {
+  const codeHash = hashRecoveryCode(typed);
+  if (!codeHash) return false;
+  const { count } = await db.recoveryCode.deleteMany({ where: { userId, codeHash } });
+  return count === 1;
+}
+
+/** Checks an authenticator code or a recovery code, whichever was sent. Throws a 400 on its field. */
+async function checkSecondFactor(user: User, input: { code?: string | undefined; recoveryCode?: string | undefined }) {
+  if (input.code !== undefined) {
+    if (!(await useAuthenticatorCode(user, input.code))) throw fieldError("code", "is wrong or expired");
+  } else if (!(await useRecoveryCode(user.id, input.recoveryCode ?? ""))) {
+    throw fieldError("recoveryCode", "is wrong or used");
+  }
+}
+
+const off = () => new HttpError(409, "Two-step verification is off");
+
+/** Replaces the recovery codes, with a code from the app. Returns the new ones, once. */
+export async function newRecoveryCodesFor(user: User, code: string): Promise<{ recoveryCodes: string[] }> {
+  if (!user.twoStepEnabledAt) throw off();
+  if (!(await useAuthenticatorCode(user, code))) throw fieldError("code", "is wrong or expired");
+  const recoveryCodes = await replaceRecoveryCodes(user.id);
+  await queueEmail(() => sendJob("email.two-step", { userId: user.id, event: "new-recovery-codes" }), "recovery-codes");
+  return { recoveryCodes };
+}
+
+/**
+ * Turns two-step off, with the password and a code from the app or a recovery code (for a
+ * lost phone). Staff must keep it on.
+ */
+export async function disableTwoStep(
+  user: User,
+  input: { password: string; code?: string | undefined; recoveryCode?: string | undefined },
+): Promise<void> {
+  if (user.kind === "staff") throw new HttpError(403, "Staff accounts must keep two-step verification on");
+  if (!user.twoStepEnabledAt) throw off();
+  if (!(await verifyPassword(input.password, user.passwordHash))) throw fieldError("password", "is wrong");
+  await checkSecondFactor(user, input);
+  await db.$transaction([
+    db.user.update({
+      where: { id: user.id },
+      data: { twoStepSecret: null, twoStepEnabledAt: null, twoStepLastStep: null },
+    }),
+    db.recoveryCode.deleteMany({ where: { userId: user.id } }),
+    db.signInChallenge.deleteMany({ where: { userId: user.id } }),
+  ]);
+  await queueEmail(() => sendJob("email.two-step", { userId: user.id, event: "off" }), "disable-two-step");
+}
+
+/**
+ * The second step of a sign-in: true if the code or recovery code is right (and now used).
+ * A recovery code tells the owner, with how many are left.
+ */
+export async function passesSecondStep(
+  user: User,
+  input: { code?: string | undefined; recoveryCode?: string | undefined },
+): Promise<boolean> {
+  if (input.code !== undefined) return useAuthenticatorCode(user, input.code);
+  if (!(await useRecoveryCode(user.id, input.recoveryCode ?? ""))) return false;
+  await queueEmail(() => sendJob("email.two-step", { userId: user.id, event: "recovery-code-used" }), "sign-in");
+  return true;
+}
+
 async function replaceRecoveryCodes(userId: string): Promise<string[]> {
   const codes = newRecoveryCodes();
   await db.$transaction([

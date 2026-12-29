@@ -21,7 +21,14 @@ import {
   updateMeBody,
   updateNotificationSettingsBody,
 } from "../schemas/me.schema.js";
-import { enableTwoStepBody, recoveryCodesBody, twoStepSetupBody, twoStepStatusBody } from "../schemas/two-step.schema.js";
+import {
+  disableTwoStepBody,
+  enableTwoStepBody,
+  newRecoveryCodesBody,
+  recoveryCodesBody,
+  twoStepSetupBody,
+  twoStepStatusBody,
+} from "../schemas/two-step.schema.js";
 
 /**
  * /v1/me: the signed-in user's own account. Sign-in is checked route by route, because
@@ -43,6 +50,8 @@ meRouter.patch("/notification-settings", requireAuth, me.updateNotificationSetti
 meRouter.get("/two-step", requireAuth, twoStep.getTwoStep);
 meRouter.post("/two-step/setup", limit(10, 15), requireAuth, twoStep.setUpTwoStep);
 meRouter.post("/two-step/enable", limit(10, 15), requireAuth, twoStep.enableTwoStep);
+meRouter.post("/two-step/recovery-codes", limit(10, 15), requireAuth, twoStep.newRecoveryCodes);
+meRouter.post("/two-step/disable", limit(10, 15), requireAuth, twoStep.disableTwoStep);
 meRouter.get("/sessions", requireAuth, me.listSessions);
 meRouter.delete("/sessions/:sessionId", requireAuth, me.endSession);
 
@@ -213,6 +222,46 @@ export const mePaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
         409: errorResponse("TwoStepNotReady", "Two-step is already on, or setup wasn't started: `CONFLICT`."),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/two-step/recovery-codes": {
+    post: {
+      tags: ["Me"],
+      summary: "Make new recovery codes",
+      description: "Needs a code from the authenticator app. Replaces every old recovery code, used or not, and emails the owner.",
+      ...signedIn,
+      requestBody: { required: true, content: { "application/json": { schema: newRecoveryCodesBody } } },
+      responses: {
+        200: jsonResponse("The new codes, shown once.", recoveryCodesBody),
+        400: errorResponse("RecoveryCodesRefused", "`VALIDATION_FAILED` on `code`: malformed, wrong or expired."),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        409: errorResponse("TwoStepOff", "Two-step verification is off: `CONFLICT`."),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/two-step/disable": {
+    post: {
+      tags: ["Me"],
+      summary: "Turn off two-step verification",
+      description:
+        "Needs the password and either a code from the app or a recovery code, for someone who lost the phone. Deletes the secret and the recovery codes, and emails the owner. Staff can't turn it off.",
+      ...signedIn,
+      requestBody: { required: true, content: { "application/json": { schema: disableTwoStepBody } } },
+      responses: {
+        204: { description: "Two-step verification is off.", headers: requestIdHeaders },
+        400: errorResponse(
+          "DisableTwoStepRefused",
+          "`VALIDATION_FAILED`: the password is wrong (on `password`), the code or recovery code is wrong (on its field), or both or neither were sent.",
+        ),
+        401: errorResponses.unauthenticated,
+        403: errorResponse("TwoStepRequired", "`ACCOUNT_DISABLED` for a suspended account, or `FORBIDDEN` for staff, who must keep it on."),
+        409: errorResponse("TwoStepAlreadyOff", "Two-step verification is off already: `CONFLICT`."),
         429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },

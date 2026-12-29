@@ -14,6 +14,18 @@ export const authenticatorCode = z
   .pipe(z.string().regex(/^\d{6}$/, "must be the 6 digits from your authenticator app"))
   .meta({ description: "The 6-digit code the authenticator app shows now." });
 
+export const recoveryCode = z
+  .string()
+  .min(1, "is required")
+  .max(32, "is too long")
+  .meta({ description: "One of the recovery codes, such as `abcde-fgh23`. Case, spaces and dashes don't matter." });
+
+/** For bodies that take an authenticator code or a recovery code: exactly one of them. */
+export const oneCode = [
+  (b: { code?: string | undefined; recoveryCode?: string | undefined }) => (b.code === undefined) !== (b.recoveryCode === undefined),
+  "send either code or recoveryCode",
+] as const;
+
 export const twoStepStatusBody = z
   .strictObject({
     enabled: z.boolean(),
@@ -36,3 +48,9 @@ export const recoveryCodesBody = z
     }),
   })
   .meta({ id: "RecoveryCodes" });
+
+export const newRecoveryCodesBody = z.strictObject({ code: authenticatorCode });
+
+export const disableTwoStepBody = z
+  .strictObject({ password, code: authenticatorCode.optional(), recoveryCode: recoveryCode.optional() })
+  .refine(...oneCode);

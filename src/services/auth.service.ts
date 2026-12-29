@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword } from "../lib/password.js";
 import { queueEmail, sendJob, sendJobOnce } from "../lib/queue.js";
 import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { recognizeDevice } from "./known-devices.service.js";
-import { useAuthenticatorCode } from "./two-step.service.js";
+import { passesSecondStep } from "./two-step.service.js";
 import { checkNewPassword } from "./passwords.service.js";
 import {
   checkSignInAllowed,
@@ -218,11 +218,12 @@ async function startChallenge(userId: string): Promise<TwoStepChallenge> {
 }
 
 /**
- * The second step of a sign-in: the challenge from signIn and a code from the authenticator
- * app. A wrong code counts as a failed sign-in; a challenge allows 5, for 5 minutes.
+ * The second step of a sign-in: the challenge from signIn, and a code from the authenticator
+ * app or a recovery code. A wrong one counts as a failed sign-in; a challenge allows 5, for
+ * 5 minutes.
  */
 export async function signInTwoStep(
-  input: { challengeToken: string; code: string },
+  input: { challengeToken: string; code?: string | undefined; recoveryCode?: string | undefined },
   device: Device,
   deviceCookie: string | null = null,
 ): Promise<SignedIn & { deviceCookie: string }> {
@@ -238,10 +239,12 @@ export async function signInTwoStep(
     throw new HttpError(403, `This account is ${user.status}`, { code: "ACCOUNT_DISABLED" });
   }
 
-  if (!(await useAuthenticatorCode(user, input.code))) {
+  if (!(await passesSecondStep(user, input))) {
     await db.signInChallenge.updateMany({ where: { id: challenge.id }, data: { failures: { increment: 1 } } });
     await failSignIn(user.email, device, user);
-    throw fieldError("code", "is wrong or expired");
+    throw input.code !== undefined
+      ? fieldError("code", "is wrong or expired")
+      : fieldError("recoveryCode", "is wrong or used");
   }
   // Whoever deletes the challenge first signs in with it.
   const { count } = await db.signInChallenge.deleteMany({ where: { id: challenge.id } });

@@ -118,13 +118,13 @@ export const authPaths: ZodOpenApiPathsObject = {
       tags: ["Auth"],
       summary: "Finish signing in with a two-step code",
       description:
-        "The second step, after sign-in answered `202`: the challenge and the code the authenticator app shows now. Signs in as sign-in does. A wrong code counts as a failed sign-in for the email, so enough of them pause signing in, as wrong passwords do. A challenge works once, for 5 minutes, and allows 5 wrong codes.",
+        "The second step, after sign-in answered `202`: the challenge, and either the code the authenticator app shows now or one of the recovery codes (which emails the owner, with how many are left). Signs in as sign-in does. A wrong code counts as a failed sign-in for the email, so enough of them pause signing in, as wrong passwords do. A challenge works once, for 5 minutes, and allows 5 wrong codes.",
       requestBody: { required: true, ...json(signInTwoStepBody) },
       responses: {
         200: { ...jsonResponse("Signed in.", signedInBody), headers: setsSignInCookies },
         400: errorResponse(
           "TwoStepCodeRefused",
-          "`VALIDATION_FAILED` on `code`: malformed, wrong or expired. Ask for the current code and try again.",
+          "`VALIDATION_FAILED`: the code is malformed, wrong or expired (on `code`), the recovery code is wrong or used (on `recoveryCode`), or both or neither were sent. Ask again and retry.",
         ),
         401: errorResponse(
           "TwoStepChallengeExpired",

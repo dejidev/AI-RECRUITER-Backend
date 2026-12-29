@@ -3,11 +3,14 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { after, test } from "node:test";
 import { db } from "../src/lib/db.js";
+import { emailSender, MemorySender } from "../src/lib/email.js";
 import { codeAt, stepAt } from "../src/lib/totp.js";
 import { signedInBody, twoStepChallengeBody } from "../src/schemas/auth.schema.js";
+import { sendTwoStepEmail } from "../src/services/account-emails.service.js";
 import { call, refreshCookie, type Reply, signedInUser, startApi, TEST_PASSWORD, testEmails } from "./api.js";
 
-// Signing in with two-step verification on: the challenge, the code, and the limits.
+// Signing in with two-step verification on: the challenge, an authenticator code or a
+// recovery code, and the limits.
 
 const api = startApi();
 const emails = testEmails("two-step-sign-in");
@@ -22,6 +25,7 @@ const signInWith = (email: string, password = TEST_PASSWORD) =>
   call(api.base, "/v1/auth/sign-in", { body: { email, password } });
 const secondStep = (challengeToken: string, code: string) =>
   call(api.base, "/v1/auth/sign-in/two-step", { body: { challengeToken, code } });
+const secondStepWith = (body: Record<string, string>) => call(api.base, "/v1/auth/sign-in/two-step", { body });
 
 function fromBase32(secret: string): Buffer {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -43,7 +47,8 @@ async function twoStepUser() {
     body: { password: TEST_PASSWORD, code: codeAt(bytes, stepAt(new Date())) },
   });
   assert.equal(on.status, 200);
-  return { ...user, nextCode: () => codeAt(bytes, stepAt(new Date()) + 1) };
+  const recoveryCodes: string[] = on.body.recoveryCodes;
+  return { ...user, recoveryCodes, nextCode: () => codeAt(bytes, stepAt(new Date()) + 1) };
 }
 
 const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
@@ -127,4 +132,42 @@ test("an unknown or expired challenge is refused, and a malformed code isn't cou
   const wrongPassword = await signInWith(user.email, "not the password");
   assert.equal(wrongPassword.status, 401, "a wrong password is refused as before, with no challenge");
   assert.equal(wrongPassword.body.challengeToken, undefined);
+});
+
+test("a recovery code finishes signing in once, and the owner is told how many are left", async () => {
+  const user = await twoStepUser();
+  const [first = "", second = ""] = user.recoveryCodes;
+  const { challengeToken } = (await signInWith(user.email)).body;
+
+  assert.equal((await secondStepWith({ challengeToken })).status, 400, "neither a code nor a recovery code");
+  const both = await secondStepWith({ challengeToken, code: user.nextCode(), recoveryCode: first });
+  assert.equal(both.status, 400, "both");
+  assert.equal(await failuresFor(user.email), 0, "refused before anything is checked");
+
+  const wrong = await secondStepWith({ challengeToken, recoveryCode: "aaaaa-aaaaa" });
+  assert.equal(wrong.status, 400);
+  assert.deepEqual(wrong.body.error.details, [{ field: "recoveryCode", message: "is wrong or used" }]);
+  assert.equal(await failuresFor(user.email), 1, "a wrong one counts as a failed sign-in");
+
+  // Typed as people type: upper case, a space for the dash.
+  const done = await secondStepWith({ challengeToken, recoveryCode: ` ${first.toUpperCase().replace("-", " ")} ` });
+  assert.equal(done.status, 200);
+  assert.ok(signedInBody.safeParse(done.body).success);
+  assert.equal(await db.recoveryCode.count({ where: { userId: user.userId } }), 9);
+  const jobs = await db.$queryRaw<{ data: unknown }[]>`
+    SELECT data FROM pgboss.job WHERE name = 'email.two-step' AND data->>'userId' = ${user.userId} ORDER BY created_on`;
+  assert.deepEqual(jobs.map((j) => j.data), [
+    { userId: user.userId, event: "on" },
+    { userId: user.userId, event: "recovery-code-used" },
+  ]);
+
+  const again = (await signInWith(user.email)).body.challengeToken;
+  assert.equal((await secondStepWith({ challengeToken: again, recoveryCode: first })).status, 400, "each works once");
+  assert.equal((await secondStepWith({ challengeToken: again, recoveryCode: second })).status, 200, "the others still work");
+
+  assert.ok(emailSender instanceof MemorySender);
+  assert.equal((await sendTwoStepEmail(user.userId, "recovery-code-used", "job-1")).sent, true);
+  const sent = emailSender.sent.filter((e) => e.to === user.email);
+  assert.equal(sent.at(-1)?.subject, "A recovery code was used to sign in");
+  assert.match(sent.at(-1)?.text ?? "", /you have 8 left/);
 });
