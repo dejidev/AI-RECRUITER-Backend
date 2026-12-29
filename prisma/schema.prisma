@@ -58,9 +58,10 @@ model User {
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
-  sessions     Session[]
-  emailTokens  EmailToken[]
-  knownDevices KnownDevice[]
+  sessions             Session[]
+  emailTokens          EmailToken[]
+  knownDevices         KnownDevice[]
+  notificationSettings NotificationSettings?
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -87,7 +88,6 @@ model Session {
   @@index([expiresAt])
 }
 
-/// What an email link is for. Password resets and email changes add theirs later.
 /// Browsers each account has signed in from, recognised by a random cookie, so a sign-in
 /// from anywhere else emails the owner (src/services/known-devices.service.ts).
 model KnownDevice {
@@ -100,6 +100,19 @@ model KnownDevice {
 
   @@id([userId, deviceHash])
   @@index([lastSeenAt])
+}
+
+/// The emails a user wants, by topic. Made at the first change; until then every topic has
+/// its default. Security emails aren't a topic: they always go.
+model NotificationSettings {
+  userId             String   @id @db.Uuid
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applicationUpdates Boolean  @default(true)
+  newApplicants      Boolean  @default(true)
+  interviewReminders Boolean  @default(true)
+  /// Marketing, so off until the user turns it on.
+  productNews        Boolean  @default(false)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
 }
 
 /// Failed sign-ins, for the lockout (src/services/sign-in-throttle.service.ts): one row per
@@ -116,6 +129,7 @@ model SignInThrottle {
   @@index([lastFailureAt])
 }
 
+/// What an email link is for.
 enum EmailTokenPurpose {
   verify_email
   reset_password

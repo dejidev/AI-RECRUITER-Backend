@@ -12,7 +12,14 @@ import {
   messageBody,
   undoEmailChangeBody,
 } from "../schemas/auth.schema.js";
-import { meBody, sessionBody, sessionParams, updateMeBody } from "../schemas/me.schema.js";
+import {
+  meBody,
+  notificationSettingsBody,
+  sessionBody,
+  sessionParams,
+  updateMeBody,
+  updateNotificationSettingsBody,
+} from "../schemas/me.schema.js";
 
 /**
  * /v1/me: the signed-in user's own account. Sign-in is checked route by route, because
@@ -29,6 +36,8 @@ meRouter.post("/change-email", limit(10, 60), requireAuth, me.changeEmail);
 // Public: the link may be opened on another device.
 meRouter.post("/change-email/confirm", limit(30, 15), me.confirmEmailChange);
 meRouter.post("/change-email/undo", limit(30, 15), me.undoEmailChange);
+meRouter.get("/notification-settings", requireAuth, me.getNotificationSettings);
+meRouter.patch("/notification-settings", requireAuth, me.updateNotificationSettings);
 meRouter.get("/sessions", requireAuth, me.listSessions);
 meRouter.delete("/sessions/:sessionId", requireAuth, me.endSession);
 
@@ -119,6 +128,35 @@ export const mePaths: ZodOpenApiPathsObject = {
         ),
         409: errorResponse("OldEmailTaken", "Another account has the old address now: `CONFLICT`."),
         429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/notification-settings": {
+    get: {
+      tags: ["Me"],
+      summary: "Which emails you get",
+      description:
+        "Each topic is on or off. Until the first change, every topic has its default. Emails about the account's security (new sign-ins, password and email changes, lockouts) aren't a topic: they always go.",
+      ...signedIn,
+      responses: {
+        200: jsonResponse("The settings.", notificationSettingsBody),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+    patch: {
+      tags: ["Me"],
+      summary: "Change which emails you get",
+      description: "Send only the topics to change; the others stay as they are.",
+      ...signedIn,
+      requestBody: { required: true, content: { "application/json": { schema: updateNotificationSettingsBody } } },
+      responses: {
+        200: jsonResponse("All the settings, after the change.", notificationSettingsBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
         500: errorResponses.internalError,
       },
     },

@@ -87,3 +87,26 @@ export function sessionView(
 }
 
 export const sessionParams = z.object({ sessionId: id });
+
+/** The email topics a user can turn off or on, and what each covers. */
+const emailTopics = {
+  applicationUpdates: z.boolean().meta({ description: "Changes to the applications you made. On by default." }),
+  newApplicants: z.boolean().meta({ description: "New applicants for your job posts. On by default." }),
+  interviewReminders: z.boolean().meta({ description: "Reminders before your interviews. On by default." }),
+  productNews: z.boolean().meta({ description: "News and offers from AI Recruiter. Off until you turn it on." }),
+};
+
+/** Which emails the user wants, by topic. Emails about the account's security always go. */
+export const notificationSettingsBody = z
+  .strictObject({ email: z.strictObject(emailTopics) })
+  .meta({ id: "NotificationSettings" });
+
+export type EmailTopics = z.infer<typeof notificationSettingsBody>["email"];
+
+/** PATCH /v1/me/notification-settings: the topics to change; the others stay as they are. */
+export const updateNotificationSettingsBody = z.strictObject({
+  email: z
+    .strictObject(emailTopics)
+    .partial()
+    .refine((topics) => Object.keys(topics).length > 0, "send at least one topic"),
+});

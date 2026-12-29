@@ -8,8 +8,15 @@ import {
   undoEmailChangeBody,
 } from "../schemas/auth.schema.js";
 import { pageQuery } from "../lib/pagination.js";
-import { meView, sessionParams, sessionView, updateMeBody } from "../schemas/me.schema.js";
+import {
+  meView,
+  sessionParams,
+  sessionView,
+  updateMeBody,
+  updateNotificationSettingsBody,
+} from "../schemas/me.schema.js";
 import * as meService from "../services/me.service.js";
+import * as notificationSettings from "../services/notification-settings.service.js";
 import * as sessionsService from "../services/sessions.service.js";
 
 export const getMe: RequestHandler = (req, res) => {
@@ -51,4 +58,13 @@ export const confirmEmailChange: RequestHandler = async (req, res) => {
 export const undoEmailChange: RequestHandler = async (req, res) => {
   await meService.undoEmailChange(undoEmailChangeBody.parse(req.body).token);
   res.status(204).end();
+};
+
+export const getNotificationSettings: RequestHandler = async (req, res) => {
+  res.json(await notificationSettings.getNotificationSettings(authOf(req).userId));
+};
+
+export const updateNotificationSettings: RequestHandler = async (req, res) => {
+  const { email } = updateNotificationSettingsBody.parse(req.body);
+  res.json(await notificationSettings.updateNotificationSettings(authOf(req).userId, email));
 };
