@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { accountsRouter } from "./accounts.routes.js";
 import { adminRouter } from "./admin.routes.js";
 import { authRouter } from "./auth.routes.js";
 import { docsRouter } from "./docs.routes.js";
@@ -13,4 +14,5 @@ export const v1Router = Router();
 v1Router.use(docsRouter);
 v1Router.use("/auth", authRouter);
 v1Router.use("/me", meRouter);
+v1Router.use("/accounts", accountsRouter);
 v1Router.use("/admin", adminRouter);

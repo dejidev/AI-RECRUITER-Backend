@@ -21,7 +21,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Hiring accounts and owners: create, list yours, read one | Planned | |
+| 1. Hiring accounts and owners: create, list yours, read one | Done | `HiringAccount` and `Membership` (migration `add_hiring_accounts`; the database checks each field, that individuals have no website, company details or logo, and one owner per account). `POST /v1/accounts`, `GET /v1/accounts` and `GET /v1/accounts/:accountId` in `services/accounts.service.ts`; `middleware/account.ts` (`requireAccountRole`). `lib/domains.ts` turns websites into domains and knows the shared platforms. `test/accounts.test.ts`, `test/domains.test.ts`. |
 | 2. Updating the profile | Planned | |
 | 3. Logos | Planned | |
 | 4. Lookup by name or domain | Planned | |

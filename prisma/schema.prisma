@@ -71,6 +71,7 @@ model User {
   recoveryCodes        RecoveryCode[]
   signInChallenges     SignInChallenge[]
   staffProfile         StaffProfile?
+  memberships          Membership[]
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -295,6 +296,86 @@ model Document {
   createdAt    DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
 
+  logoOf HiringAccount?
+
   @@unique([ownerType, ownerId, sha256])
   @@index([deleteAfter])
+}
+
+// ---------------------------------------------------------------------------
+// Hiring accounts (milestone 14). The companies, agencies and individuals that post jobs,
+// and the people in them. Change them only through src/services/accounts.service.ts.
+
+enum HiringAccountKind {
+  company
+  agency
+  individual
+}
+
+/// How the account showed it is who it says: a work email at its domain (milestone 16),
+/// or a check by staff.
+enum HiringAccountVerification {
+  unverified
+  domain
+  admin
+}
+
+/// Only active accounts appear in lookup. Staff suspend or block (milestone 36); owners close.
+enum HiringAccountStatus {
+  active
+  suspended
+  blocked
+  closed
+}
+
+model HiringAccount {
+  id           String                    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  kind         HiringAccountKind
+  /// The company's or agency's name, or an individual's display name.
+  name         String
+  /// Companies and agencies only, like the four fields after it.
+  website      String?
+  /// The website's host, lowercased and without "www.", for lookup and domain verification.
+  /// Null when the website is on a shared platform such as Instagram (src/lib/domains.ts).
+  domain       String?
+  industry     String?
+  /// Number of employees: "1-10", "11-50", "51-200", "201-500", "501-1000" or "1001+".
+  size         String?
+  /// A city or area, such as "Lekki, Lagos".
+  location     String?
+  /// About the company or agency (up to 5,000 characters), or an individual's bio (500).
+  about        String?
+  logoId       String?                   @unique @db.Uuid
+  logo         Document?                 @relation(fields: [logoId], references: [id], onDelete: SetNull)
+  verification HiringAccountVerification @default(unverified)
+  status       HiringAccountStatus       @default(active)
+  createdAt    DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                  @updatedAt @db.Timestamptz(3)
+
+  members Membership[]
+
+  @@index([domain])
+}
+
+/// What a member may do, highest first. The plan's permission map arrives in milestone 15.
+enum AccountRole {
+  owner
+  admin
+  lead_hiring_manager
+  team_member
+}
+
+/// One person in one hiring account. Each account has exactly one owner.
+model Membership {
+  id        String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId String        @db.Uuid
+  account   HiringAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      AccountRole
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([accountId, userId])
+  @@index([userId])
 }
