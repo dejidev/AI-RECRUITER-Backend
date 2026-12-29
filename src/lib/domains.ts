@@ -55,6 +55,19 @@ export function domainOf(hostname: string): string | null {
   return host;
 }
 
+/**
+ * The domain a search means, if it looks like one: an email address (ada@acme.ng), a
+ * website (www.acme.ng/jobs) or a bare domain. Null for anything else, or a shared platform.
+ */
+export function domainInQuery(query: string): string | null {
+  const text = query.trim();
+  if (/\s/.test(text)) return null;
+  if (text.includes("@")) return domainOf(text.slice(text.lastIndexOf("@") + 1));
+  if (!text.includes(".")) return null;
+  const website = normalizeWebsite(text);
+  return website ? websiteDomain(website) : null;
+}
+
 /** The domain of a normalized website (see normalizeWebsite). */
 export function websiteDomain(website: string): string | null {
   return domainOf(new URL(website).hostname);

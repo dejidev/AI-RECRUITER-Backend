@@ -12,6 +12,8 @@ import {
   accountListBody,
   accountParams,
   createAccountBody,
+  lookupBody,
+  lookupQuery,
   updateOrganisationBody,
 } from "../schemas/accounts.schema.js";
 
@@ -23,6 +25,8 @@ export const accountsRouter = Router();
 
 accountsRouter.post("/", limit(20, 60), requireAuth, accounts.createAccount);
 accountsRouter.get("/", requireAuth, accounts.listMyAccounts);
+// Before /:accountId, which would take "lookup" for an id.
+accountsRouter.get("/lookup", limit(60, 15), requireAuth, accounts.lookupAccounts);
 accountsRouter.get("/:accountId", requireAuth, requireAccountRole(), accounts.getAccount);
 accountsRouter.patch("/:accountId", requireAuth, requireAccountRole("admin"), accounts.updateAccount);
 // The role is checked before the file is read.
@@ -70,6 +74,24 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         200: jsonResponse("Your hiring accounts.", accountListBody),
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/lookup": {
+    get: {
+      tags: ["Hiring accounts"],
+      summary: "Find a company or agency",
+      description:
+        "So someone can ask to join an existing company or agency instead of creating a duplicate. Matches the domain of a website or work email address first (verified accounts first), then names containing the query; at most 10. Only active companies and agencies, never individuals, showing only what a job listing would.",
+      ...signedIn,
+      requestParams: { query: lookupQuery },
+      responses: {
+        200: jsonResponse("The matching accounts, best first.", lookupBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },
     },

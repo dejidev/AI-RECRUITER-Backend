@@ -2,7 +2,13 @@ import type { RequestHandler } from "express";
 import { HttpError } from "../lib/http.js";
 import { accountOf } from "../middleware/account.js";
 import { authOf } from "../middleware/auth.js";
-import { accountParams, createAccountBody, updateIndividualBody, updateOrganisationBody } from "../schemas/accounts.schema.js";
+import {
+  accountParams,
+  createAccountBody,
+  lookupQuery,
+  updateIndividualBody,
+  updateOrganisationBody,
+} from "../schemas/accounts.schema.js";
 import * as accounts from "../services/accounts.service.js";
 
 export const createAccount: RequestHandler = async (req, res) => {
@@ -43,4 +49,8 @@ export const getLogo: RequestHandler = async (req, res) => {
   // Browsers may reuse the redirect while the link still works.
   res.set("Cache-Control", "private, max-age=240");
   res.redirect(302, link.url);
+};
+
+export const lookupAccounts: RequestHandler = async (req, res) => {
+  res.json(await accounts.lookupAccounts(lookupQuery.parse(req.query).q));
 };

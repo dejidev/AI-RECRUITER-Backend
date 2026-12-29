@@ -1,6 +1,6 @@
 import type { AccountRole, HiringAccount, User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
-import { websiteDomain } from "../lib/domains.js";
+import { domainInQuery, websiteDomain } from "../lib/domains.js";
 import { IMAGE_TYPES } from "../lib/file-types.js";
 import { HttpError } from "../lib/http.js";
 import type { CreateAccountInput, UpdateAccountInput } from "../schemas/accounts.schema.js";
@@ -100,6 +100,58 @@ async function removeDocument(id: string) {
 export async function logoLink(accountId: string) {
   const account = await db.hiringAccount.findUnique({ where: { id: accountId }, include: { logo: true } });
   return account?.logo ? documents.downloadLink(account.logo) : null;
+}
+
+export const LOOKUP_LIMIT = 10;
+
+/**
+ * Finds companies and agencies, so someone can ask to join one instead of making a
+ * duplicate: accounts at the domain the query names first (verified ones first), then
+ * names containing the query. Only active accounts; never individuals.
+ */
+export async function lookupAccounts(query: string) {
+  const findable = { kind: { in: ["company", "agency"] as ("company" | "agency")[] }, status: "active" as const };
+  const domain = domainInQuery(query);
+  const atDomain = domain
+    ? await db.hiringAccount.findMany({
+        where: { ...findable, domain },
+        orderBy: [{ verification: "desc" }, { name: "asc" }],
+        take: LOOKUP_LIMIT,
+      })
+    : [];
+  // Names containing the query, and for a domain its first part: acme.ng also finds
+  // "Acme Foods". Not a part shorter than 3 letters, which would match almost anything.
+  const names = [query];
+  const label = domain?.split(".")[0];
+  if (label && label.length >= 3) names.push(label);
+  const named =
+    atDomain.length < LOOKUP_LIMIT
+      ? await db.hiringAccount.findMany({
+          where: {
+            ...findable,
+            id: { notIn: atDomain.map((a) => a.id) },
+            OR: names.map((name) => ({ name: { contains: escapeLike(name), mode: "insensitive" as const } })),
+          },
+          orderBy: [{ verification: "desc" }, { name: "asc" }],
+          take: LOOKUP_LIMIT - atDomain.length,
+        })
+      : [];
+  return {
+    data: [...atDomain, ...named].map((a) => ({
+      id: a.id,
+      kind: a.kind as "company" | "agency",
+      name: a.name,
+      domain: a.domain,
+      location: a.location,
+      verification: a.verification,
+      logoUrl: logoUrl(a),
+    })),
+  };
+}
+
+/** Makes LIKE's wildcards (% and _) and its escape character match themselves. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 /** The hiring accounts the user is in, oldest membership first. */

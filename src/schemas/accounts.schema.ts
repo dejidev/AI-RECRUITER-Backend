@@ -106,3 +106,27 @@ export const accountBody = z
   .meta({ id: "HiringAccount" });
 
 export const accountListBody = z.strictObject({ data: z.array(accountBody) });
+
+export const lookupQuery = z.object({
+  q: z
+    .string()
+    .trim()
+    .min(2, "must be at least 2 characters")
+    .max(200, "must be 200 characters or fewer")
+    .meta({ description: "Part of the name, a website, a domain such as `acme.ng`, or a work email address." }),
+});
+
+/** What lookup shows of an account: no more than a job listing would. */
+export const accountSummaryBody = z
+  .strictObject({
+    id,
+    kind: z.enum(["company", "agency"]),
+    name: z.string(),
+    domain: z.string().nullable(),
+    location: z.string().nullable(),
+    verification: z.enum(["unverified", "domain", "admin"]),
+    logoUrl: z.string().nullable(),
+  })
+  .meta({ id: "HiringAccountSummary" });
+
+export const lookupBody = z.strictObject({ data: z.array(accountSummaryBody) });

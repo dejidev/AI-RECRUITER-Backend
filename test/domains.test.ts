@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { domainOf, normalizeWebsite, websiteDomain } from "../src/lib/domains.js";
+import { domainInQuery, domainOf, normalizeWebsite, websiteDomain } from "../src/lib/domains.js";
 
 test("websites are accepted as people type them, as full http(s) addresses", () => {
   assert.equal(normalizeWebsite("acme.ng"), "https://acme.ng/");
@@ -19,4 +19,13 @@ test("a website gives its host as the domain, unless it's a shared platform", ()
   }
   assert.equal(domainOf("notgmail.com"), "notgmail.com", "only the platform and its subdomains");
   assert.equal(domainOf("10.0.0.1"), null);
+});
+
+test("a lookup query names a domain when it's an email address, a website or a domain", () => {
+  assert.equal(domainInQuery("ada@Acme.ng"), "acme.ng");
+  assert.equal(domainInQuery(" https://www.acme.ng/jobs "), "acme.ng");
+  assert.equal(domainInQuery("careers.acme.ng"), "careers.acme.ng");
+  for (const none of ["Acme", "Acme Foods", "Acme Foods Ltd.", "ada@gmail.com", "instagram.com/acme", "ada@", "ada @acme.ng", "10.0.0.1"]) {
+    assert.equal(domainInQuery(none), null, none);
+  }
 });
