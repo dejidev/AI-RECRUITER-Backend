@@ -53,6 +53,7 @@ test("each kind can be created, and the creator becomes its owner", async () => 
       about: "We make snacks.",
       logoUrl: null,
       verification: "unverified",
+      verifiedAt: null,
       status: "active",
       createdAt: undefined,
       role: "owner",
