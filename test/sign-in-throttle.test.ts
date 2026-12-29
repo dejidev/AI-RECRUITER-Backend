@@ -119,7 +119,8 @@ test("the tenth failure locks the email for 15 minutes from any address, and its
   // Queued after the answer, so wait for it.
   const lockJobs = () => db.$queryRaw<{ name: string; data: unknown }[]>`
     SELECT name, data FROM pgboss.job WHERE name = 'email.account-locked' AND data->>'userId' = ${userId}`;
-  for (let i = 0; i < 40 && (await lockJobs()).length === 0; i++) await sleep(250);
+  const deadline = Date.now() + 30_000; // the first job of a process also starts the queue
+  while (Date.now() < deadline && (await lockJobs()).length === 0) await sleep(250);
   assert.deepEqual(await lockJobs(), [{ name: "email.account-locked", data: { userId } }]);
 
   await setCount(emailKey(email), 10, 15 * 60, -1); // the lock is over

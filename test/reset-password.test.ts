@@ -58,7 +58,8 @@ test("forgot-password gives the same answer for any address, and queues a reset 
 
   // The email is queued after the answer, so wait for it.
   const resetJobs = async () => (await jobsFor(userId)).filter((j) => j.name === "email.password-reset");
-  for (let i = 0; i < 40 && (await resetJobs()).length === 0; i++) await sleep(250);
+  const deadline = Date.now() + 30_000; // the first job of a process also starts the queue
+  while (Date.now() < deadline && (await resetJobs()).length === 0) await sleep(250);
   assert.deepEqual(await resetJobs(), [{ name: "email.password-reset", data: { userId } }]);
 
   const again = await forgot(email);

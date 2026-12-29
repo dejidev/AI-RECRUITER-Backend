@@ -32,11 +32,20 @@ export function createBoss(role: "api" | "worker") {
   return boss;
 }
 
-/** Creates any missing queue and applies the settings in QUEUES to every queue. */
+/**
+ * Creates any missing queue and puts back the settings in QUEUES where they differ. One
+ * query when nothing has changed: this runs before the first job of each process, and a
+ * query per queue made that first job slow to queue.
+ */
 export async function prepareQueues(boss: PgBoss) {
+  const current = new Map((await boss.getQueues(Object.keys(QUEUES))).map((q) => [q.name, q]));
   for (const [name, options] of Object.entries(QUEUES)) {
-    await boss.createQueue(name, options);
-    await boss.updateQueue(name, options);
+    const queue = current.get(name);
+    if (!queue) {
+      await boss.createQueue(name, options);
+    } else if (Object.entries(options).some(([key, value]) => queue[key as keyof typeof queue] !== value)) {
+      await boss.updateQueue(name, options);
+    }
   }
 }
 
