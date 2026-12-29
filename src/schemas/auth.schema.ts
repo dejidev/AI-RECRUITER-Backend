@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ACCESS_TOKEN_SECONDS } from "../lib/tokens.js";
 import { meBody, name } from "./me.schema.js";
+import { authenticatorCode } from "./two-step.schema.js";
 
 /** An email address, trimmed and lowercased, so one address always means one account. */
 export const email = z
@@ -79,6 +80,21 @@ export const accessTokenBody = z
   .meta({ id: "AccessToken" });
 
 export const signedInBody = accessTokenBody.extend({ user: meBody }).meta({ id: "SignedIn" });
+
+/** Sign-in's answer when two-step is on: the password was right, and a code is needed. */
+export const twoStepChallengeBody = z
+  .strictObject({
+    challengeToken: z.string().meta({
+      description: "Send it with a code to `/v1/auth/sign-in/two-step`. Works once, for 5 minutes, and allows 5 wrong codes.",
+    }),
+    expiresAt: z.iso.datetime(),
+  })
+  .meta({ id: "TwoStepChallenge" });
+
+export const signInTwoStepBody = z.strictObject({
+  challengeToken: z.string().min(1, "is required").max(256, "is too long"),
+  code: authenticatorCode,
+});
 
 export const changeEmailBody = z.strictObject({
   password: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),

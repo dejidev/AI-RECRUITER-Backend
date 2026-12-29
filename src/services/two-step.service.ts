@@ -3,10 +3,9 @@ import { db } from "../lib/db.js";
 import { decrypt, encrypt } from "../lib/encryption.js";
 import { fieldError, HttpError } from "../lib/http.js";
 import { verifyPassword } from "../lib/password.js";
-import { sendJob } from "../lib/queue.js";
+import { queueEmail, sendJob } from "../lib/queue.js";
 import { hashRecoveryCode, newRecoveryCodes } from "../lib/recovery-codes.js";
 import { base32, matchingStep, newTotpSecret, otpauthUrl } from "../lib/totp.js";
-import { queueEmail } from "./auth.service.js";
 
 /*
  * Two-step verification with an authenticator app, and recovery codes for when the phone

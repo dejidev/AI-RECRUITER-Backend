@@ -69,6 +69,7 @@ model User {
   knownDevices         KnownDevice[]
   notificationSettings NotificationSettings?
   recoveryCodes        RecoveryCode[]
+  signInChallenges     SignInChallenge[]
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -107,6 +108,22 @@ model KnownDevice {
 
   @@id([userId, deviceHash])
   @@index([lastSeenAt])
+}
+
+/// A sign-in waiting for its second step: the password was right, and two-step is on.
+model SignInChallenge {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the challenge token, in hex. The token itself is only in the answer.
+  tokenHash String   @unique @db.Char(64)
+  /// Wrong codes so far. The challenge stops working at 5.
+  failures  Int      @default(0)
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 /// Single-use codes for signing in without the authenticator app. Using one deletes it.

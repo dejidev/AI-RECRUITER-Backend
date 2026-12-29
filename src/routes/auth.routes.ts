@@ -11,7 +11,9 @@ import {
   resetPasswordBody,
   signedInBody,
   signInBody,
+  signInTwoStepBody,
   messageBody,
+  twoStepChallengeBody,
   signUpBody,
   verifyEmailBody,
 } from "../schemas/auth.schema.js";
@@ -21,6 +23,7 @@ export const authRouter = Router();
 
 authRouter.post("/sign-up", limit(20, 60), auth.signUp);
 authRouter.post("/sign-in", limit(30, 15), auth.signIn);
+authRouter.post("/sign-in/two-step", limit(30, 15), auth.signInTwoStep);
 // Generous: every open tab refreshes, and many people can share one mobile network address.
 authRouter.post("/refresh", limit(300, 15), auth.refresh);
 authRouter.post("/sign-out", requireAuth, auth.signOut);
@@ -85,10 +88,11 @@ export const authPaths: ZodOpenApiPathsObject = {
       tags: ["Auth"],
       summary: "Sign in with email and password",
       description:
-        "Starts a session on this device. Returns an access token and the user, and sets the refresh token cookie.",
+        "Starts a session on this device. Returns an access token and the user, and sets the refresh token cookie. If the account has two-step verification on, a right password answers `202` with a challenge instead: send it with a code from the authenticator app to `/v1/auth/sign-in/two-step`.",
       requestBody: { required: true, ...json(signInBody) },
       responses: {
         200: { ...jsonResponse("Signed in.", signedInBody), headers: setsSignInCookies },
+        202: jsonResponse("The password is right, and two-step verification needs a code. Nothing is signed in yet.", twoStepChallengeBody),
         400: errorResponses.validationFailed,
         401: errorResponse(
           "InvalidCredentials",
@@ -105,6 +109,29 @@ export const authPaths: ZodOpenApiPathsObject = {
           ),
           headers: retryAfter,
         },
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/auth/sign-in/two-step": {
+    post: {
+      tags: ["Auth"],
+      summary: "Finish signing in with a two-step code",
+      description:
+        "The second step, after sign-in answered `202`: the challenge and the code the authenticator app shows now. Signs in as sign-in does. A wrong code counts as a failed sign-in for the email, so enough of them pause signing in, as wrong passwords do. A challenge works once, for 5 minutes, and allows 5 wrong codes.",
+      requestBody: { required: true, ...json(signInTwoStepBody) },
+      responses: {
+        200: { ...jsonResponse("Signed in.", signedInBody), headers: setsSignInCookies },
+        400: errorResponse(
+          "TwoStepCodeRefused",
+          "`VALIDATION_FAILED` on `code`: malformed, wrong or expired. Ask for the current code and try again.",
+        ),
+        401: errorResponse(
+          "TwoStepChallengeExpired",
+          "`UNAUTHENTICATED`: the challenge is unknown, used, expired or out of tries. Start again from the password.",
+        ),
+        403: errorResponses.accountDisabled,
+        429: { ...errorResponse("TwoStepPaused", "`RATE_LIMITED`, as for sign-in."), headers: retryAfter },
         500: errorResponses.internalError,
       },
     },

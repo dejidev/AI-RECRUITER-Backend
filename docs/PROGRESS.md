@@ -23,14 +23,14 @@ Decisions for this milestone:
 | --- | --- | --- |
 | 1. Authenticator codes and encryption | Done | `lib/totp.ts` (checked against RFC 6238's and RFC 4648's published examples) and `lib/encryption.ts` (AES-256-GCM, each value tied to a context; `derivedKey` for HMAC keys). `ENCRYPTION_KEY` is required; CI and `.env.test.example` have throwaway values. `test/totp.test.ts`. |
 | 2. Setting up and turning on two-step, with recovery codes | Done | `GET /v1/me/two-step`, `POST /v1/me/two-step/setup` and `/enable`, in `services/two-step.service.ts`. The secret and the last used step are columns on `User` (sign-in already loads that row); codes go in `RecoveryCode` (migration `add_two_step`), made by `lib/recovery-codes.ts`. One job, `email.two-step`, carries which change it was. `fieldError` moved to `lib/http.ts` for both services. `test/two-step.test.ts`. |
-| 3. Sign-in with an authenticator code | To do | |
+| 3. Sign-in with an authenticator code | Done | With two-step on, a right password answers `202` with a challenge (`SignInChallenge`, migration `add_sign_in_challenges`); `POST /v1/auth/sign-in/two-step` finishes with a code. Failures are only cleared once a sign-in finishes, so each new challenge doesn't reset the lockout. `queueEmail` moved to `lib/queue.ts`, as the two-step and sign-in services now use each other. `test/two-step-sign-in.test.ts`. |
 | 4. Recovery codes: signing in with one, making new ones; turning two-step off | To do | |
 | 5. Docs, and the "done when" tests | To do | |
 
 ## Notes for later
 
 - **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
-- **Expired sessions stay in the table** until their refresh token comes back, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
+- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
 - **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).

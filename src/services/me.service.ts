@@ -2,8 +2,7 @@ import { Prisma, type User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { fieldError, HttpError } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
-import { sendJob, sendJobOnce } from "../lib/queue.js";
-import { queueEmail } from "./auth.service.js";
+import { queueEmail, sendJob, sendJobOnce } from "../lib/queue.js";
 import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { checkNewPassword } from "./passwords.service.js";
 

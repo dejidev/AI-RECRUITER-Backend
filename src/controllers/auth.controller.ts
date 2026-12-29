@@ -10,6 +10,7 @@ import {
   resetPasswordBody,
   SIGN_UP_MESSAGE,
   signInBody,
+  signInTwoStepBody,
   signUpBody,
   verifyEmailBody,
 } from "../schemas/auth.schema.js";
@@ -81,6 +82,20 @@ export const signUp: RequestHandler = async (req, res) => {
 
 export const signIn: RequestHandler = async (req, res) => {
   const result = await authService.signIn(signInBody.parse(req.body), device(req), cookieOf(req, DEVICE_COOKIE) ?? null);
+  if ("challengeToken" in result) {
+    res.status(202).json({ challengeToken: result.challengeToken, expiresAt: result.expiresAt.toISOString() });
+    return;
+  }
+  sendSignedIn(res, result);
+};
+
+export const signInTwoStep: RequestHandler = async (req, res) => {
+  const input = signInTwoStepBody.parse(req.body);
+  sendSignedIn(res, await authService.signInTwoStep(input, device(req), cookieOf(req, DEVICE_COOKIE) ?? null));
+};
+
+/** Sets the sign-in cookies and sends the access token and the user. */
+function sendSignedIn(res: Response, result: authService.SignedIn & { deviceCookie: string }) {
   setRefreshCookie(res, result.refreshToken);
   res.cookie(DEVICE_COOKIE, result.deviceCookie, {
     ...cookieOptions,
@@ -88,7 +103,7 @@ export const signIn: RequestHandler = async (req, res) => {
     maxAge: DEVICE_COOKIE_DAYS * 24 * 60 * 60 * 1000,
   });
   res.json({ ...accessToken(result.accessToken), user: meView(result.user) });
-};
+}
 
 export const refresh: RequestHandler = async (req, res) => {
   const token = cookieOf(req, REFRESH_COOKIE);

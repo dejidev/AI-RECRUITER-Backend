@@ -81,3 +81,16 @@ export async function stopQueue() {
   apiQueue = undefined;
   await boss?.stop({ graceful: false });
 }
+
+/**
+ * Queues an email. If the queue fails, the request still succeeds (the account exists, the
+ * password has changed...), so the failure is logged and reported instead.
+ */
+export async function queueEmail(send: () => Promise<unknown>, source = "sign-up") {
+  try {
+    await send();
+  } catch (err) {
+    logger.error({ err, source }, "Could not queue an email");
+    reportError(err, { source });
+  }
+}

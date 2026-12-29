@@ -1,11 +1,12 @@
 import { Prisma, type User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
-import { HttpError } from "../lib/http.js";
+import { fieldError, HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
-import { sendJob, sendJobOnce } from "../lib/queue.js";
+import { queueEmail, sendJob, sendJobOnce } from "../lib/queue.js";
 import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { recognizeDevice } from "./known-devices.service.js";
+import { useAuthenticatorCode } from "./two-step.service.js";
 import { checkNewPassword } from "./passwords.service.js";
 import {
   checkSignInAllowed,
@@ -13,10 +14,11 @@ import {
   LOCK_MINUTES,
   recordFailedSignIn,
 } from "./sign-in-throttle.service.js";
-import { reportError } from "../lib/sentry.js";
 import {
   type AccessClaims,
+  hashLinkToken,
   makeRefreshToken,
+  newLinkToken,
   newTokenSecret,
   readRefreshToken,
   refreshTokenIsGenuine,
@@ -79,19 +81,6 @@ export async function signUp(input: { name: string; email: string; password: str
   if (owner) {
     const userId = owner.id;
     await queueEmail(() => sendJobOnce("email.sign-up-attempt", { userId }, { key: userId, seconds: SIGN_UP_NOTICE_EVERY_SECONDS }));
-  }
-}
-
-/**
- * Queues an email. If the queue fails, the request still succeeds (the account exists, the
- * password has changed...), so the failure is logged and reported instead.
- */
-export async function queueEmail(send: () => Promise<unknown>, source = "sign-up") {
-  try {
-    await send();
-  } catch (err) {
-    logger.error({ err, source }, "Could not queue an email");
-    reportError(err, { source });
   }
 }
 
@@ -165,11 +154,26 @@ let dummyHash: Promise<string> | undefined;
  * Checks the email and password, then starts a session on this device. `deviceCookie` is
  * the browser's device cookie, if it sent one; the answer has the value to keep.
  */
+/** How long the second step of a sign-in can take, and how many wrong codes it allows. */
+export const CHALLENGE_MINUTES = 5;
+export const CHALLENGE_TRIES = 5;
+
+/** The answer to a right password when two-step is on: the token for the second step. */
+export interface TwoStepChallenge {
+  challengeToken: string;
+  expiresAt: Date;
+}
+
+/**
+ * Checks the email and password. Signs in, or, if two-step is on, returns a challenge for
+ * the second step (signInTwoStep). Failed sign-ins are counted until a sign-in finishes, so
+ * the lockout covers wrong codes too.
+ */
 export async function signIn(
   input: { email: string; password: string },
   device: Device,
   deviceCookie: string | null = null,
-): Promise<SignedIn & { deviceCookie: string }> {
+): Promise<(SignedIn & { deviceCookie: string }) | TwoStepChallenge> {
   // Before the password is checked, so a locked account can't be guessed at.
   await checkSignInAllowed(input.email, device.ipAddress);
   const user = await db.user.findUnique({ where: { email: input.email } });
@@ -177,26 +181,77 @@ export async function signIn(
   // tell whether the address has an account.
   const matches = await verifyPassword(input.password, user?.passwordHash ?? (await (dummyHash ??= hashPassword(""))));
   if (!user || !matches) {
-    const { emailLocked } = await recordFailedSignIn(input.email, device.ipAddress);
-    if (emailLocked && user) {
-      // Not waited for, so a lock on an account takes as long as one on an unknown email.
-      const userId = user.id;
-      void queueEmail(
-        () => sendJobOnce("email.account-locked", { userId }, { key: userId, seconds: LOCK_MINUTES * 60 }),
-        "sign-in",
-      );
-    }
+    await failSignIn(input.email, device, user);
     throw new HttpError(401, "Wrong email or password", { code: "INVALID_CREDENTIALS" });
   }
-  await clearSignInFailures(input.email);
   // Only said once the password is right, so it reveals nothing to a guesser.
   if (user.status !== "active") {
     throw new HttpError(403, `This account is ${user.status}`, { code: "ACCOUNT_DISABLED" });
   }
-  // Staff must give an authenticator code at every sign-in, which arrives in milestone 12.
+  // Staff must use two-step at every sign-in, which milestone 13 requires.
   if (user.kind === "staff") {
     throw new HttpError(403, "Staff accounts can't sign in yet");
   }
+  if (user.twoStepEnabledAt) return startChallenge(user.id);
+  await clearSignInFailures(input.email);
+  return finishSignIn(user, device, deviceCookie);
+}
+
+/** Counts a failed sign-in, and emails the owner if it locks the account. */
+async function failSignIn(email: string, device: Device, user: User | null): Promise<void> {
+  const { emailLocked } = await recordFailedSignIn(email, device.ipAddress);
+  if (emailLocked && user) {
+    // Not waited for, so a lock on an account takes as long as one on an unknown email.
+    const userId = user.id;
+    void queueEmail(
+      () => sendJobOnce("email.account-locked", { userId }, { key: userId, seconds: LOCK_MINUTES * 60 }),
+      "sign-in",
+    );
+  }
+}
+
+async function startChallenge(userId: string): Promise<TwoStepChallenge> {
+  const challengeToken = newLinkToken();
+  const expiresAt = new Date(Date.now() + CHALLENGE_MINUTES * 60_000);
+  await db.signInChallenge.create({ data: { userId, tokenHash: hashLinkToken(challengeToken), expiresAt } });
+  return { challengeToken, expiresAt };
+}
+
+/**
+ * The second step of a sign-in: the challenge from signIn and a code from the authenticator
+ * app. A wrong code counts as a failed sign-in; a challenge allows 5, for 5 minutes.
+ */
+export async function signInTwoStep(
+  input: { challengeToken: string; code: string },
+  device: Device,
+  deviceCookie: string | null = null,
+): Promise<SignedIn & { deviceCookie: string }> {
+  const expired = () => new HttpError(401, "This sign-in has expired. Please sign in again");
+  const challenge = await db.signInChallenge.findUnique({
+    where: { tokenHash: hashLinkToken(input.challengeToken) },
+    include: { user: true },
+  });
+  if (!challenge || challenge.expiresAt <= new Date() || challenge.failures >= CHALLENGE_TRIES) throw expired();
+  const { user } = challenge;
+  await checkSignInAllowed(user.email, device.ipAddress);
+  if (user.status !== "active") {
+    throw new HttpError(403, `This account is ${user.status}`, { code: "ACCOUNT_DISABLED" });
+  }
+
+  if (!(await useAuthenticatorCode(user, input.code))) {
+    await db.signInChallenge.updateMany({ where: { id: challenge.id }, data: { failures: { increment: 1 } } });
+    await failSignIn(user.email, device, user);
+    throw fieldError("code", "is wrong or expired");
+  }
+  // Whoever deletes the challenge first signs in with it.
+  const { count } = await db.signInChallenge.deleteMany({ where: { id: challenge.id } });
+  if (count === 0) throw expired();
+  await clearSignInFailures(user.email);
+  return finishSignIn(user, device, deviceCookie);
+}
+
+/** Starts the session, and emails the owner if the device is new. */
+async function finishSignIn(user: User, device: Device, deviceCookie: string | null): Promise<SignedIn & { deviceCookie: string }> {
   const { sessionId, ...signedIn } = await startSession(user, device);
   const known = await recognizeDevice(user.id, deviceCookie);
   if (known.announce) {
