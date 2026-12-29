@@ -76,10 +76,10 @@ export async function signUp(input: { name: string; email: string; password: str
 }
 
 /**
- * Queues an email for sign-up. If the queue fails, sign-up still succeeds: the account
- * exists and the email can be asked for again, so the failure is logged and reported.
+ * Queues an email. If the queue fails, the request still succeeds (the account exists, the
+ * password has changed...), so the failure is logged and reported instead.
  */
-async function queueEmail(send: () => Promise<unknown>, source = "sign-up") {
+export async function queueEmail(send: () => Promise<unknown>, source = "sign-up") {
   try {
     await send();
   } catch (err) {

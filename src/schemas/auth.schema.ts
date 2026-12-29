@@ -79,3 +79,9 @@ export const accessTokenBody = z
   .meta({ id: "AccessToken" });
 
 export const signedInBody = accessTokenBody.extend({ user: meBody }).meta({ id: "SignedIn" });
+
+export const changePasswordBody = z.strictObject({
+  // No length rule beyond the maximum: the check is whether it matches.
+  currentPassword: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),
+  newPassword,
+});
