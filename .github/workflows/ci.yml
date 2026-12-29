@@ -104,9 +104,14 @@ jobs:
           tests=$(sed -n 's/^ℹ tests \([0-9][0-9]*\)$/\1/p' "$RUNNER_TEMP/test.log")
           passed=$(sed -n 's/^ℹ pass \([0-9][0-9]*\)$/\1/p' "$RUNNER_TEMP/test.log")
           if [ "$status" -ne 0 ]; then
-            # Each failed test's name as an annotation, which can be read without signing in.
-            sed -n '/^✖ failing tests:/,$p' "$RUNNER_TEMP/test.log" | sed -n 's/^ *✖ \(.*\) ([0-9.]*ms)$/\1/p' | sort -u |
-              while read -r name; do echo "::error title=Failed test::$name"; done
+            # Each failed test's name and the first line of its error, as annotations, which
+            # can be read without signing in. The database URLs are masked above.
+            awk '/^✖ failing tests:/ { on = 1; next }
+              on && /^ *✖ .* \([0-9.]+ms\)$/ {
+                name = $0; sub(/^ *✖ /, "", name); sub(/ \([0-9.]+ms\)$/, "", name)
+                why = ""; while ((getline line) > 0) { sub(/^ +/, "", line); if (line != "") { why = line; break } }
+                print "::error title=Failed test::" name ": " substr(why, 1, 300)
+              }' "$RUNNER_TEMP/test.log" | sort -u
             echo "::error title=Tests::${passed:-0} of ${tests:-0} tests passed."
             exit "$status"
           fi

@@ -25,6 +25,9 @@ export async function turnOnTwoStep(base: string, accessToken: string): Promise<
 
 export const TEST_ROLE_PREFIX = "test-role-";
 
+/** The roles this test file made, for deleteTestRoles. */
+const madeRoles: string[] = [];
+
 /**
  * A signed-in staff user. Signs up and in as a member, then becomes staff: a super admin,
  * or with a new role listing these permissions. Two-step is turned on unless twoStep is false.
@@ -39,6 +42,7 @@ export async function staffUser(
   const role = superAdmin
     ? null
     : await db.staffRole.create({ data: { name: TEST_ROLE_PREFIX + randomUUID(), permissions: options.permissions ?? [] } });
+  if (role) madeRoles.push(role.id);
   await db.user.update({
     where: { id: user.userId },
     data: { kind: "staff", staffProfile: { create: { superAdmin, roleId: role?.id ?? null } } },
@@ -47,7 +51,10 @@ export async function staffUser(
   return { ...user, role, secret };
 }
 
-/** Deletes the roles staffUser made that no staff user has any more. Run after deleting the users. */
+/**
+ * Deletes the roles staffUser made in this test file. Run after deleting the users. Only
+ * this file's: test files run at once, and another's new role has no staff for a moment.
+ */
 export async function deleteTestRoles() {
-  await db.staffRole.deleteMany({ where: { name: { startsWith: TEST_ROLE_PREFIX }, staff: { none: {} } } });
+  await db.staffRole.deleteMany({ where: { id: { in: madeRoles } } });
 }
