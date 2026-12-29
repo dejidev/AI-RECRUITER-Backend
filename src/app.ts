@@ -13,8 +13,9 @@ app.set("trust proxy", env.TRUST_PROXY);
 app.use(requestLogger);
 app.use(helmet());
 // credentials: browsers send the refresh token cookie only if the API allows it.
-// X-Request-Id is exposed so the frontend can show it when something goes wrong.
-app.use(cors({ origin: env.CORS_ORIGINS, credentials: true, exposedHeaders: ["X-Request-Id"] }));
+// Exposed headers, which browsers otherwise hide from a page on another origin: X-Request-Id,
+// to show when something goes wrong, and Retry-After, to say how long a 429 should wait.
+app.use(cors({ origin: env.CORS_ORIGINS, credentials: true, exposedHeaders: ["X-Request-Id", "Retry-After"] }));
 app.use(express.json({ limit: "200kb" }));
 
 // For the host's checks: answers only when the server and the database both work.

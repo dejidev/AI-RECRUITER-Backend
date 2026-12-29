@@ -178,7 +178,7 @@ test("sign-out needs an access token", async () => {
   assert.equal(res.body.error.code, "UNAUTHENTICATED");
 });
 
-test("browsers on the frontend's origin may send the cookie and read X-Request-Id", async () => {
+test("browsers on the frontend's origin may send the cookie and read X-Request-Id and Retry-After", async () => {
   const origin = env.CORS_ORIGINS[0];
   assert.ok(origin, "CORS_ORIGINS has an origin");
   const preflight = await fetch(`${api.base}/v1/auth/refresh`, {
@@ -193,4 +193,5 @@ test("browsers on the frontend's origin may send the cookie and read X-Request-I
 
   const allowed = await fetch(`${api.base}/v1/auth/refresh`, { method: "POST", headers: { Origin: origin } });
   assert.match(allowed.headers.get("access-control-expose-headers") ?? "", /X-Request-Id/i);
+  assert.match(allowed.headers.get("access-control-expose-headers") ?? "", /Retry-After/i);
 });
