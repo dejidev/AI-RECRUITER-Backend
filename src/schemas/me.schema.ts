@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { User } from "../generated/prisma/client.js";
+import { describeDevice } from "../lib/user-agent.js";
 import { id } from "./common.schema.js";
 
 /** A person's name, trimmed. */
@@ -51,3 +52,38 @@ export const updateMeBody = z
     phone: phone.nullable().optional().meta({ description: "`null` removes the phone number." }),
   })
   .refine((b) => b.name !== undefined || b.phone !== undefined, "send name, phone or both");
+
+/** One signed-in device, as the device list shows it. */
+export const sessionBody = z
+  .strictObject({
+    id,
+    device: z.string().meta({
+      description: 'A short description from the browser\'s user agent, such as "Chrome on Windows".',
+      example: "Chrome on Windows",
+    }),
+    userAgent: z.string().nullable().meta({ description: "How the browser or app described itself." }),
+    ipAddress: z.string().nullable().meta({ description: "The IP address it signed in from." }),
+    signedInAt: z.iso.datetime(),
+    lastActiveAt: z.iso.datetime().meta({
+      description: "When it last got a new access token: within about 15 minutes of its last use.",
+    }),
+    current: z.boolean().meta({ description: "Whether this is the device making the request." }),
+  })
+  .meta({ id: "Session" });
+
+export function sessionView(
+  session: { id: string; userAgent: string | null; ipAddress: string | null; createdAt: Date; refreshedAt: Date },
+  currentSessionId: string,
+): z.input<typeof sessionBody> {
+  return {
+    id: session.id,
+    device: describeDevice(session.userAgent),
+    userAgent: session.userAgent,
+    ipAddress: session.ipAddress,
+    signedInAt: session.createdAt.toISOString(),
+    lastActiveAt: session.refreshedAt.toISOString(),
+    current: session.id === currentSessionId,
+  };
+}
+
+export const sessionParams = z.object({ sessionId: id });

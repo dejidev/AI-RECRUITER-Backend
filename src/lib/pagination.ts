@@ -42,6 +42,14 @@ export function pageArgs<Where extends object>(query: PageQuery, where?: Where) 
   };
 }
 
+/** The schema of a list response, for the API docs and tests: { data: [item], nextCursor }. */
+export function pageBody<Item extends z.ZodType>(item: Item) {
+  return z.strictObject({
+    data: z.array(item),
+    nextCursor: id.nullable().meta({ description: "Pass as `?cursor=` for the next page; `null` on the last page." }),
+  });
+}
+
 /** Turns the rows fetched with pageArgs into the list response: { data, nextCursor }. */
 export function toPage<Row extends { id: string }>(rows: Row[], query: Pick<PageQuery, "limit">) {
   const hasMore = rows.length > query.limit;

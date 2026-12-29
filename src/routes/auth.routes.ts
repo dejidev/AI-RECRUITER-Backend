@@ -24,6 +24,7 @@ authRouter.post("/sign-in", limit(30, 15), auth.signIn);
 // Generous: every open tab refreshes, and many people can share one mobile network address.
 authRouter.post("/refresh", limit(300, 15), auth.refresh);
 authRouter.post("/sign-out", requireAuth, auth.signOut);
+authRouter.post("/sign-out-everywhere", requireAuth, auth.signOutEverywhere);
 authRouter.post("/verify-email", limit(30, 15), auth.verifyEmail);
 // Each account can also ask only once a minute (the service checks).
 authRouter.post("/verify-email/resend", limit(10, 60), requireAuth, auth.resendVerificationEmail);
@@ -195,6 +196,21 @@ When the token is refused (\`401\` or \`403\`), the cookie is removed.`,
           "The password breaks a rule (`VALIDATION_FAILED` on `password`; the link still works, so ask for another password), or the link is unknown, used or expired (`INVALID_TOKEN`): ask for a new one.",
         ),
         429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/auth/sign-out-everywhere": {
+    post: {
+      tags: ["Auth"],
+      summary: "Sign out of every device",
+      description:
+        "Ends every session of the signed-in user, this one included. All their access and refresh tokens stop working at once. To sign out one other device, use `DELETE /v1/me/sessions/{sessionId}`.",
+      security: [{ bearerAuth: [] }],
+      responses: {
+        204: { description: "Signed out everywhere.", headers: clearsRefreshCookie },
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
         500: errorResponses.internalError,
       },
     },

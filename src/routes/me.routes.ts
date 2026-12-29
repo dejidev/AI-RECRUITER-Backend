@@ -2,10 +2,11 @@ import { Router } from "express";
 import type { ZodOpenApiPathsObject } from "zod-openapi";
 import * as me from "../controllers/me.controller.js";
 import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from "../lib/openapi.js";
+import { pageBody, pageQuery } from "../lib/pagination.js";
 import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
 import { changePasswordBody } from "../schemas/auth.schema.js";
-import { meBody, updateMeBody } from "../schemas/me.schema.js";
+import { meBody, sessionBody, sessionParams, updateMeBody } from "../schemas/me.schema.js";
 
 /**
  * /v1/me: the signed-in user's own account. Sign-in is checked route by route, because
@@ -17,6 +18,8 @@ meRouter.get("/", requireAuth, me.getMe);
 meRouter.patch("/", requireAuth, me.updateMe);
 // Limited, so a stolen access token can't be used to guess the current password.
 meRouter.post("/change-password", limit(10, 15), requireAuth, me.changePassword);
+meRouter.get("/sessions", requireAuth, me.listSessions);
+meRouter.delete("/sessions/:sessionId", requireAuth, me.endSession);
 
 const signedIn = {
   security: [{ bearerAuth: [] }],
@@ -46,6 +49,41 @@ export const mePaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/sessions": {
+    get: {
+      tags: ["Me"],
+      summary: "Your signed-in devices",
+      description:
+        "Every session that can still be used, newest first. `current` marks the device making the request.",
+      ...signedIn,
+      requestParams: { query: pageQuery },
+      responses: {
+        200: jsonResponse("A page of signed-in devices.", pageBody(sessionBody)),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/sessions/{sessionId}": {
+    delete: {
+      tags: ["Me"],
+      summary: "Sign out one device",
+      description:
+        "Ends that session: its access and refresh tokens stop working at once. Works for this device too, but `POST /v1/auth/sign-out` also removes the refresh token cookie.",
+      ...signedIn,
+      requestParams: { path: sessionParams },
+      responses: {
+        204: { description: "The device is signed out.", headers: requestIdHeaders },
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        404: errorResponses.notFound,
         500: errorResponses.internalError,
       },
     },

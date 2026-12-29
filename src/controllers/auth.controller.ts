@@ -15,6 +15,7 @@ import {
 } from "../schemas/auth.schema.js";
 import { meView } from "../schemas/me.schema.js";
 import * as authService from "../services/auth.service.js";
+import * as sessionsService from "../services/sessions.service.js";
 
 /**
  * The refresh token's cookie. httpOnly, so page scripts can't read it; Secure; and
@@ -115,5 +116,11 @@ export const forgotPassword: RequestHandler = async (req, res) => {
 
 export const resetPassword: RequestHandler = async (req, res) => {
   await authService.resetPassword(resetPasswordBody.parse(req.body));
+  res.status(204).end();
+};
+
+export const signOutEverywhere: RequestHandler = async (req, res) => {
+  await sessionsService.endAllSessions(authOf(req).userId);
+  clearRefreshCookie(res);
   res.status(204).end();
 };

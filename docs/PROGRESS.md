@@ -19,7 +19,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Device list, signing out one device, signing out everywhere | To do | |
+| 1. Device list, signing out one device, signing out everywhere | Done | `GET /v1/me/sessions` (the first list endpoint, so `pageBody` joins the list helpers in `lib/pagination.ts`), `DELETE /v1/me/sessions/:sessionId` (someone else's session is a `404`) and `POST /v1/auth/sign-out-everywhere`. `lib/user-agent.ts` names the browser and system. `test/devices.test.ts`. |
 | 2. Email for a sign-in from a new device | To do | |
 | 3. Change email: the link to the new address, and confirming it | To do | |
 | 4. Undo an email change from the old address | To do | |

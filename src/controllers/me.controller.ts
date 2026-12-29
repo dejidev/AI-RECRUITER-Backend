@@ -1,8 +1,10 @@
 import type { RequestHandler } from "express";
 import { authOf } from "../middleware/auth.js";
 import { changePasswordBody } from "../schemas/auth.schema.js";
-import { meView, updateMeBody } from "../schemas/me.schema.js";
+import { pageQuery } from "../lib/pagination.js";
+import { meView, sessionParams, sessionView, updateMeBody } from "../schemas/me.schema.js";
 import * as meService from "../services/me.service.js";
+import * as sessionsService from "../services/sessions.service.js";
 
 export const getMe: RequestHandler = (req, res) => {
   res.json(meView(authOf(req).user));
@@ -15,5 +17,17 @@ export const updateMe: RequestHandler = async (req, res) => {
 
 export const changePassword: RequestHandler = async (req, res) => {
   await meService.changePassword(authOf(req), changePasswordBody.parse(req.body));
+  res.status(204).end();
+};
+
+export const listSessions: RequestHandler = async (req, res) => {
+  const auth = authOf(req);
+  const page = await sessionsService.listSessions(auth.userId, pageQuery.parse(req.query));
+  res.json({ data: page.data.map((s) => sessionView(s, auth.sessionId)), nextCursor: page.nextCursor });
+};
+
+export const endSession: RequestHandler = async (req, res) => {
+  const { sessionId } = sessionParams.parse(req.params);
+  await sessionsService.endSession(authOf(req).userId, sessionId);
   res.status(204).end();
 };
