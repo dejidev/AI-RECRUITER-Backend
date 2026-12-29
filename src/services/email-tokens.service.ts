@@ -11,11 +11,15 @@ import { hashLinkToken, newLinkToken } from "../lib/tokens.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** Makes a token for the user's current address, and returns it for the link. */
+/**
+ * Makes a token for the user's current address, and returns it for the link. Email changes
+ * also give `newEmail`.
+ */
 export async function createEmailToken(
   user: { id: string; email: string },
   purpose: EmailTokenPurpose,
   hours: number,
+  newEmail?: string,
 ): Promise<string> {
   const token = newLinkToken();
   await db.emailToken.create({
@@ -24,6 +28,7 @@ export async function createEmailToken(
       purpose,
       tokenHash: hashLinkToken(token),
       email: user.email,
+      newEmail: newEmail ?? null,
       expiresAt: new Date(Date.now() + hours * HOUR_MS),
     },
   });
@@ -37,7 +42,15 @@ export async function createEmailToken(
 async function usableToken(token: string, purpose: EmailTokenPurpose) {
   const row = await db.emailToken.findUnique({
     where: { tokenHash: hashLinkToken(token) },
-    select: { tokenHash: true, userId: true, purpose: true, email: true, expiresAt: true, user: { select: { email: true } } },
+    select: {
+      tokenHash: true,
+      userId: true,
+      purpose: true,
+      email: true,
+      newEmail: true,
+      expiresAt: true,
+      user: { select: { email: true } },
+    },
   });
   if (!row || row.purpose !== purpose || row.expiresAt <= new Date() || row.user.email !== row.email) return null;
   return row;
@@ -47,9 +60,9 @@ async function usableToken(token: string, purpose: EmailTokenPurpose) {
 export async function peekEmailToken(
   token: string,
   purpose: EmailTokenPurpose,
-): Promise<{ userId: string; email: string } | null> {
+): Promise<{ userId: string; email: string; newEmail: string | null } | null> {
   const row = await usableToken(token, purpose);
-  return row && { userId: row.userId, email: row.email };
+  return row && { userId: row.userId, email: row.email, newEmail: row.newEmail };
 }
 
 /**
@@ -60,7 +73,7 @@ export async function peekEmailToken(
 export async function useEmailToken(
   token: string,
   purpose: EmailTokenPurpose,
-): Promise<{ userId: string; email: string } | null> {
+): Promise<{ userId: string; email: string; newEmail: string | null } | null> {
   const row = await usableToken(token, purpose);
   if (!row) return null;
 
@@ -68,5 +81,5 @@ export async function useEmailToken(
   const { count } = await db.emailToken.deleteMany({ where: { tokenHash: row.tokenHash } });
   if (count === 0) return null;
   await db.emailToken.deleteMany({ where: { userId: row.userId, purpose } });
-  return { userId: row.userId, email: row.email };
+  return { userId: row.userId, email: row.email, newEmail: row.newEmail };
 }

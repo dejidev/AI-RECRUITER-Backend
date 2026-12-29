@@ -5,7 +5,7 @@ import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from ".
 import { pageBody, pageQuery } from "../lib/pagination.js";
 import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
-import { changePasswordBody } from "../schemas/auth.schema.js";
+import { changeEmailBody, changePasswordBody, confirmEmailChangeBody, messageBody } from "../schemas/auth.schema.js";
 import { meBody, sessionBody, sessionParams, updateMeBody } from "../schemas/me.schema.js";
 
 /**
@@ -18,6 +18,10 @@ meRouter.get("/", requireAuth, me.getMe);
 meRouter.patch("/", requireAuth, me.updateMe);
 // Limited, so a stolen access token can't be used to guess the current password.
 meRouter.post("/change-password", limit(10, 15), requireAuth, me.changePassword);
+// Each account also gets at most one link a minute (the service checks, without saying).
+meRouter.post("/change-email", limit(10, 60), requireAuth, me.changeEmail);
+// Public: the link may be opened on another device.
+meRouter.post("/change-email/confirm", limit(30, 15), me.confirmEmailChange);
 meRouter.get("/sessions", requireAuth, me.listSessions);
 meRouter.delete("/sessions/:sessionId", requireAuth, me.endSession);
 
@@ -49,6 +53,46 @@ export const mePaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/change-email": {
+    post: {
+      tags: ["Me"],
+      summary: "Change your email address",
+      description:
+        "Needs the password. A link to confirm goes to the new address, and the address changes only when it's opened. If the new address already has an account, its owner gets a notice instead, and the answer is the same, so nobody can use this to find out who has an account. At most one email a minute per account; asking again sooner gets the same answer and sends nothing.",
+      ...signedIn,
+      requestBody: { required: true, content: { "application/json": { schema: changeEmailBody } } },
+      responses: {
+        202: jsonResponse("Accepted.", messageBody),
+        400: errorResponse(
+          "ChangeEmailRefused",
+          "`VALIDATION_FAILED`: the password is wrong (on `password`; not a 401, as the session is fine), or the new address is invalid or already this account's (on `newEmail`).",
+        ),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/change-email/confirm": {
+    post: {
+      tags: ["Me"],
+      summary: "Confirm a new email address",
+      description:
+        "The link in the email opens the frontend's `/confirm-email-change` page, which sends its `token` here. Changes the address, which counts as confirmed. Each link works once, for 24 hours, and only while the account still has the address it had when the link was made. No sign-in needed: the link may be opened on another device.",
+      requestBody: { required: true, content: { "application/json": { schema: confirmEmailChangeBody } } },
+      responses: {
+        204: { description: "The email address is changed.", headers: requestIdHeaders },
+        400: errorResponse(
+          "ConfirmEmailChangeRefused",
+          "No token (`VALIDATION_FAILED`), or the link is unknown, used or expired (`INVALID_TOKEN`): ask for a new one.",
+        ),
+        409: errorResponse("EmailTaken", "Another account took the address after the link was sent: `CONFLICT`."),
+        429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },
     },

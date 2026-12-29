@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import { authOf } from "../middleware/auth.js";
-import { changePasswordBody } from "../schemas/auth.schema.js";
+import { CHANGE_EMAIL_MESSAGE, changeEmailBody, changePasswordBody, confirmEmailChangeBody } from "../schemas/auth.schema.js";
 import { pageQuery } from "../lib/pagination.js";
 import { meView, sessionParams, sessionView, updateMeBody } from "../schemas/me.schema.js";
 import * as meService from "../services/me.service.js";
@@ -29,5 +29,15 @@ export const listSessions: RequestHandler = async (req, res) => {
 export const endSession: RequestHandler = async (req, res) => {
   const { sessionId } = sessionParams.parse(req.params);
   await sessionsService.endSession(authOf(req).userId, sessionId);
+  res.status(204).end();
+};
+
+export const changeEmail: RequestHandler = async (req, res) => {
+  await meService.changeEmail(authOf(req).user, changeEmailBody.parse(req.body));
+  res.status(202).json({ message: CHANGE_EMAIL_MESSAGE });
+};
+
+export const confirmEmailChange: RequestHandler = async (req, res) => {
+  await meService.confirmEmailChange(confirmEmailChangeBody.parse(req.body).token);
   res.status(204).end();
 };

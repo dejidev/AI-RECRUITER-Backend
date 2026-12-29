@@ -1,10 +1,15 @@
-import type { User } from "../generated/prisma/client.js";
+import { Prisma, type User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
-import { sendJob } from "../lib/queue.js";
+import { sendJob, sendJobOnce } from "../lib/queue.js";
 import { queueEmail } from "./auth.service.js";
+import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { checkNewPassword } from "./passwords.service.js";
+
+/** A 400 on one field, the way schema checks report it. */
+const wrongField = (field: string, message: string) =>
+  new HttpError(400, `${field}: ${message}`, { code: "VALIDATION_FAILED", details: [{ field, message }] });
 
 /** Changes the user's name or phone number. A field left out stays as it is. */
 export function updateMe(userId: string, changes: { name?: string; phone?: string | null }): Promise<User> {
@@ -21,14 +26,12 @@ export async function changePassword(
   input: { currentPassword: string; newPassword: string },
 ): Promise<void> {
   const { user } = auth;
-  const refuse = (field: string, message: string) =>
-    new HttpError(400, `${field}: ${message}`, { code: "VALIDATION_FAILED", details: [{ field, message }] });
 
   if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
-    throw refuse("currentPassword", "is wrong");
+    throw wrongField("currentPassword", "is wrong");
   }
   if (input.newPassword === input.currentPassword) {
-    throw refuse("newPassword", "must be different from your current password");
+    throw wrongField("newPassword", "must be different from your current password");
   }
   await checkNewPassword(input.newPassword, user.email, "newPassword");
 
@@ -38,4 +41,60 @@ export async function changePassword(
     db.session.deleteMany({ where: { userId: user.id, id: { not: auth.sessionId } } }),
   ]);
   await queueEmail(() => sendJob("email.password-changed", { userId: user.id, how: "change" }), "change-password");
+}
+
+const addressTaken = () => new HttpError(409, "That email address now belongs to another account");
+
+/** At most one email a minute about changing an account's address, and one an hour to an address with an account. */
+export const CHANGE_EMAIL_EVERY_SECONDS = 60;
+export const EMAIL_TAKEN_NOTICE_EVERY_SECONDS = 60 * 60;
+
+/**
+ * Starts changing the email: a link to confirm goes to the new address, and the address
+ * changes only when it's opened. If the new address has an account, its owner is told
+ * instead. Either way the caller gives the same answer, and extra emails within the limits
+ * are dropped without saying so, so this can't be used to find out who has an account.
+ */
+export async function changeEmail(user: User, input: { password: string; newEmail: string }): Promise<void> {
+  if (!(await verifyPassword(input.password, user.passwordHash))) throw wrongField("password", "is wrong");
+  if (input.newEmail === user.email) throw wrongField("newEmail", "is already your email address");
+
+  const owner = await db.user.findUnique({ where: { email: input.newEmail }, select: { id: true } });
+  if (owner) {
+    const ownerId = owner.id;
+    await queueEmail(
+      () => sendJobOnce("email.email-taken", { userId: ownerId }, { key: ownerId, seconds: EMAIL_TAKEN_NOTICE_EVERY_SECONDS }),
+      "change-email",
+    );
+    return;
+  }
+  const userId = user.id;
+  const newEmail = input.newEmail;
+  await queueEmail(
+    () => sendJobOnce("email.change-email", { userId, newEmail }, { key: userId, seconds: CHANGE_EMAIL_EVERY_SECONDS }),
+    "change-email",
+  );
+}
+
+/**
+ * Changes the email with the link sent to the new address, which also confirms it. Everyone
+ * stays signed in.
+ */
+export async function confirmEmailChange(token: string): Promise<void> {
+  const invalid = () =>
+    new HttpError(400, "This link is invalid, used or expired. Ask for a new one", { code: "INVALID_TOKEN" });
+  const link = await peekEmailToken(token, "change_email");
+  if (!link?.newEmail) throw invalid();
+  // Checked before using the link, so the user's links to other addresses keep working.
+  if (await db.user.findUnique({ where: { email: link.newEmail }, select: { id: true } })) throw addressTaken();
+
+  const used = await useEmailToken(token, "change_email");
+  if (!used?.newEmail) throw invalid();
+  try {
+    await db.user.update({ where: { id: used.userId }, data: { email: used.newEmail, emailVerifiedAt: new Date() } });
+  } catch (err) {
+    // Someone signed up with the address after the link was sent.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw addressTaken();
+    throw err;
+  }
 }

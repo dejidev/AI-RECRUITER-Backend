@@ -20,6 +20,13 @@ export interface JobData {
   "email.account-locked": { userId: string };
   /** Tells an account's owner about a sign-in from a new device. `at` is when, as an ISO time. */
   "email.new-sign-in": { userId: string; sessionId: string; at: string };
+  /**
+   * Emails a link to confirm a new address to that address. It carries the address, which
+   * is stored nowhere else until the link is made; the job is deleted a day later.
+   */
+  "email.change-email": { userId: string; newEmail: string };
+  /** Tells the owner of an address that someone tried to change another account's email to it. */
+  "email.email-taken": { userId: string };
 }
 
 export type JobName = keyof JobData;
@@ -38,4 +45,6 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.password-changed": EMAIL,
   "email.account-locked": EMAIL,
   "email.new-sign-in": EMAIL,
+  "email.change-email": EMAIL,
+  "email.email-taken": EMAIL,
 };

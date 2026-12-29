@@ -80,6 +80,20 @@ export const accessTokenBody = z
 
 export const signedInBody = accessTokenBody.extend({ user: meBody }).meta({ id: "SignedIn" });
 
+export const changeEmailBody = z.strictObject({
+  password: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),
+  newEmail: email,
+});
+
+export const CHANGE_EMAIL_MESSAGE =
+  "Check the new address for a link to confirm it. It expires in 24 hours, and your email address changes when it's opened.";
+
+export const confirmEmailChangeBody = z.strictObject({
+  token: z.string().min(1, "is required").max(256, "is too long").meta({
+    description: "The `token` from the link in the email: `<FRONTEND_URL>/confirm-email-change?token=...`.",
+  }),
+});
+
 export const changePasswordBody = z.strictObject({
   // No length rule beyond the maximum: the check is whether it matches.
   currentPassword: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),

@@ -1,6 +1,8 @@
 import type { Job } from "pg-boss";
 import {
   sendAccountLockedEmail,
+  sendEmailChangeLink,
+  sendEmailTakenNotice,
   sendNewSignInEmail,
   sendPasswordChangedEmail,
   sendPasswordResetEmail,
@@ -27,4 +29,6 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "email.password-changed": (job) => sendPasswordChangedEmail(job.data.userId, job.data.how, job.id),
   "email.account-locked": (job) => sendAccountLockedEmail(job.data.userId, job.id),
   "email.new-sign-in": (job) => sendNewSignInEmail(job.data.userId, job.data.sessionId, job.data.at, job.id),
+  "email.change-email": (job) => sendEmailChangeLink(job.data.userId, job.data.newEmail),
+  "email.email-taken": (job) => sendEmailTakenNotice(job.data.userId, job.id),
 };

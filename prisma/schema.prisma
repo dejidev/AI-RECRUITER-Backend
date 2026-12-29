@@ -119,6 +119,8 @@ model SignInThrottle {
 enum EmailTokenPurpose {
   verify_email
   reset_password
+  change_email
+  undo_email_change
 }
 
 /// A single-use link sent by email (src/services/email-tokens.service.ts). Using one
@@ -130,8 +132,12 @@ model EmailToken {
   purpose   EmailTokenPurpose
   /// SHA-256 of the token, in lowercase hex. The token itself is only in the email.
   tokenHash String            @unique @db.Char(64)
-  /// The address it was sent to. The link only works while the account still has it.
+  /// The account's address when the link was made, and where it was sent, except for
+  /// email changes. The link only works while the account still has this address.
   email     String
+  /// For email changes: the address to change to (the link went there), or for an undo,
+  /// the address to put back.
+  newEmail  String?
   expiresAt DateTime          @db.Timestamptz(3)
   createdAt DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt DateTime          @updatedAt @db.Timestamptz(3)

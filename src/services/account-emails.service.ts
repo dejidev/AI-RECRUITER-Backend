@@ -1,5 +1,8 @@
 import {
   accountLockedMessage,
+  CHANGE_EMAIL_HOURS,
+  changeEmailMessage,
+  emailTakenMessage,
   newSignInMessage,
   passwordChangedMessage,
   RESET_PASSWORD_HOURS,
@@ -97,5 +100,27 @@ export async function sendNewSignInEmail(userId: string, sessionId: string, at: 
     at: new Date(at),
   });
   const { id } = await emailSender.send({ to: user.email, ...message }, { idempotencyKey: `new-sign-in/${jobId}` });
+  return { sent: true, emailId: id };
+}
+
+/** Emails a link to confirm a new address to that address. */
+export async function sendEmailChangeLink(userId: string, newEmail: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  if (user.email === newEmail) return { sent: false, reason: "the account has that address already" };
+  // A new link at each try, as for verification.
+  const token = await createEmailToken(user, "change_email", CHANGE_EMAIL_HOURS, newEmail);
+  const { id } = await emailSender.send({ to: newEmail, ...changeEmailMessage(token) });
+  return { sent: true, emailId: id };
+}
+
+/** Tells the owner of an address that someone tried to change another account's email to it. */
+export async function sendEmailTakenNotice(userId: string, jobId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  const { id } = await emailSender.send(
+    { to: user.email, ...emailTakenMessage() },
+    { idempotencyKey: `email-taken/${jobId}` },
+  );
   return { sent: true, emailId: id };
 }

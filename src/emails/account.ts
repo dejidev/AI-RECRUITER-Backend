@@ -97,3 +97,33 @@ export function passwordChangedMessage(how: "reset" | "change"): Message {
     footer: ["If it was you, there's nothing more to do."],
   });
 }
+
+/** How long a link to confirm a new email address works. */
+export const CHANGE_EMAIL_HOURS = 24;
+
+/** Sent to the new address when someone asks to change an account's email to it. */
+export function changeEmailMessage(token: string): Message {
+  return render({
+    subject: "Confirm your new email address",
+    paragraphs: [
+      "Hello,",
+      "Someone asked to change the email address of an AI Recruiter account to this one. The change happens when you confirm it.",
+      `The link works once and expires in ${CHANGE_EMAIL_HOURS} hours.`,
+    ],
+    button: { label: "Confirm my new email address", url: frontendLink("/confirm-email-change", { token }) },
+    footer: ["If it wasn't you, ignore this email: nothing changes."],
+  });
+}
+
+/** Sent instead of that link when the new address already has an account. */
+export function emailTakenMessage(): Message {
+  return render({
+    subject: "Someone tried to use your email address",
+    paragraphs: [
+      "Hello,",
+      "Someone tried to change the email address of another AI Recruiter account to this one. This address already has an account, so nothing changed.",
+      `If you meant to sign in, you can do so here: ${frontendLink("/sign-in")}`,
+    ],
+    footer: ["If it wasn't you, you can ignore this email. Nothing about your account has changed."],
+  });
+}
