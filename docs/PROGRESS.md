@@ -21,7 +21,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Authenticator codes and encryption | To do | |
+| 1. Authenticator codes and encryption | Done | `lib/totp.ts` (checked against RFC 6238's and RFC 4648's published examples) and `lib/encryption.ts` (AES-256-GCM, each value tied to a context; `derivedKey` for HMAC keys). `ENCRYPTION_KEY` is required; CI and `.env.test.example` have throwaway values. `test/totp.test.ts`. |
 | 2. Setting up and turning on two-step, with recovery codes | To do | |
 | 3. Sign-in with an authenticator code | To do | |
 | 4. Recovery codes: signing in with one, making new ones; turning two-step off | To do | |

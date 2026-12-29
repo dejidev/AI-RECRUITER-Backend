@@ -6,6 +6,11 @@ const schema = z.object({
   // Neon's connection pooler doesn't support. Without it, DATABASE_URL is taken to be direct.
   DATABASE_URL_UNPOOLED: z.string().min(1).optional(),
   JWT_SECRET: z.string().min(32, "must be at least 32 characters"),
+  // Encrypts secrets the server reads back, such as authenticator secrets (lib/encryption.ts).
+  // Separate from JWT_SECRET, so changing that signs everyone out without breaking two-step.
+  ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]{43}=$/, "must be 32 random bytes in base64 (see .env.example)"),
   PORT: z.coerce.number().int().default(8080),
   CORS_ORIGINS: z
     .string()
