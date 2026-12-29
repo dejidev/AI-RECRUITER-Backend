@@ -5,6 +5,7 @@ import { createDocument, type ZodOpenApiPathsObject } from "zod-openapi";
 import { HttpError } from "../lib/http.js";
 import { errorResponses, jsonResponse } from "../lib/openapi.js";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "../lib/pagination.js";
+import { adminPaths } from "./admin.routes.js";
 import { authPaths } from "./auth.routes.js";
 import { mePaths } from "./me.routes.js";
 
@@ -52,8 +53,9 @@ export const openApiDocument = createDocument({
     { name: "System", description: "Health checks." },
     { name: "Auth", description: "Signing up, in and out." },
     { name: "Me", description: "The signed-in user's own account." },
+    { name: "Admin", description: "Tools for platform staff. Each needs a staff permission." },
   ],
-  paths: { ...systemPaths, ...authPaths, ...mePaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths, ...adminPaths },
   components: {
     securitySchemes: {
       bearerAuth: {

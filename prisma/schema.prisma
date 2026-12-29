@@ -70,6 +70,7 @@ model User {
   notificationSettings NotificationSettings?
   recoveryCodes        RecoveryCode[]
   signInChallenges     SignInChallenge[]
+  staffProfile         StaffProfile?
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -195,6 +196,39 @@ model EmailToken {
 
   @@index([userId, purpose])
   @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Staff (milestone 13). Platform staff are users with kind = staff, each with a profile
+// holding their role. Permission names live in src/lib/permissions.ts; /v1/admin routes
+// check them with requireStaff (src/middleware/staff.ts).
+
+/// A named list of staff permissions, such as "Support". Super admins manage roles.
+model StaffRole {
+  id          String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String         @unique
+  description String         @default("")
+  /// Names from src/lib/permissions.ts. A name the code no longer has grants nothing.
+  permissions String[]       @default([])
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  staff StaffProfile[]
+}
+
+/// What a staff user may do. Every staff user has one; members never do.
+model StaffProfile {
+  userId     String     @id @db.Uuid
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Super admins have every permission, and are the only ones who manage staff and roles.
+  superAdmin Boolean    @default(false)
+  /// Every staff user who isn't a super admin has a role. A role in use can't be deleted.
+  roleId     String?    @db.Uuid
+  role       StaffRole? @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt  DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([roleId])
 }
 
 // ---------------------------------------------------------------------------
