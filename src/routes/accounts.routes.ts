@@ -1,10 +1,12 @@
 import { Router } from "express";
 import type { ZodOpenApiPathsObject } from "zod-openapi";
 import * as accounts from "../controllers/accounts.controller.js";
-import { errorResponse, errorResponses, jsonResponse } from "../lib/openapi.js";
+import { z } from "zod";
+import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from "../lib/openapi.js";
 import { requireAccountRole } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
+import { upload } from "../middleware/upload.js";
 import {
   accountBody,
   accountListBody,
@@ -23,8 +25,17 @@ accountsRouter.post("/", limit(20, 60), requireAuth, accounts.createAccount);
 accountsRouter.get("/", requireAuth, accounts.listMyAccounts);
 accountsRouter.get("/:accountId", requireAuth, requireAccountRole(), accounts.getAccount);
 accountsRouter.patch("/:accountId", requireAuth, requireAccountRole("admin"), accounts.updateAccount);
+// The role is checked before the file is read.
+accountsRouter.put("/:accountId/logo", limit(30, 15), requireAuth, requireAccountRole("admin"), upload.single("logo"), accounts.setLogo);
+accountsRouter.delete("/:accountId/logo", requireAuth, requireAccountRole("admin"), accounts.removeLogo);
+accountsRouter.get("/:accountId/logo", accounts.getLogo);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
+
+const notAdmin = errorResponse(
+  "NotAccountAdmin",
+  "The caller is in the account but isn't its owner or an admin: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
+);
 
 const notFound = errorResponse(
   "HiringAccountNotFound",
@@ -91,7 +102,65 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         200: jsonResponse("The updated hiring account.", accountBody),
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
-        403: errorResponse("NotAccountAdmin", "The caller is in the account but isn't its owner or an admin: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account."),
+        403: notAdmin,
+        404: notFound,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/logo": {
+    get: {
+      tags: ["Hiring accounts"],
+      summary: "A hiring account's logo",
+      description:
+        "Public, for `<img src>`: redirects to a link to the image that works for 5 minutes. Use the `logoUrl` an account gives, which changes with the logo.",
+      requestParams: { path: accountParams },
+      responses: {
+        302: { description: "Redirects to the image.", headers: requestIdHeaders },
+        400: errorResponses.validationFailed,
+        404: errorResponse("NoLogo", "No such hiring account, or it has no logo: `NOT_FOUND`."),
+        500: errorResponses.internalError,
+      },
+    },
+    put: {
+      tags: ["Hiring accounts"],
+      summary: "Upload a logo",
+      description:
+        "For the owner and admins of a company or agency. A PNG, JPEG or WebP image up to 2 MB, recognised from its contents; resize it before uploading. Replaces the old logo.",
+      ...signedIn,
+      requestParams: { path: accountParams },
+      requestBody: {
+        required: true,
+        content: {
+          "multipart/form-data": {
+            schema: z.object({ logo: z.string().meta({ format: "binary", description: "The image file." }) }),
+          },
+        },
+      },
+      responses: {
+        200: jsonResponse("The hiring account, with its new `logoUrl`.", accountBody),
+        400: errorResponse("LogoMissing", "No file in the `logo` field, or an empty one: `INVALID_UPLOAD`."),
+        401: errorResponses.unauthenticated,
+        403: notAdmin,
+        404: notFound,
+        409: errorResponse("IndividualsHaveNoLogo", "Individual hiring accounts don't have logos: `CONFLICT`."),
+        413: errorResponse("LogoTooLarge", "The image is over 2 MB: `FILE_TOO_LARGE`."),
+        415: errorResponse("LogoNotAnImage", "The file isn't a PNG, JPEG or WebP image: `UNSUPPORTED_MEDIA_TYPE`."),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+    delete: {
+      tags: ["Hiring accounts"],
+      summary: "Remove the logo",
+      description: "For the owner and admins. Deletes the image. Answers the same if there was none.",
+      ...signedIn,
+      requestParams: { path: accountParams },
+      responses: {
+        204: { description: "There's no logo now.", headers: requestIdHeaders },
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: notAdmin,
         404: notFound,
         500: errorResponses.internalError,
       },

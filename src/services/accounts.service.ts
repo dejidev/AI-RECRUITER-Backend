@@ -1,8 +1,10 @@
 import type { AccountRole, HiringAccount, User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { websiteDomain } from "../lib/domains.js";
+import { IMAGE_TYPES } from "../lib/file-types.js";
 import { HttpError } from "../lib/http.js";
 import type { CreateAccountInput, UpdateAccountInput } from "../schemas/accounts.schema.js";
+import { documents } from "./documents.service.js";
 
 /** How many hiring accounts one person can own, against spam. */
 export const MAX_OWNED_ACCOUNTS = 5;
@@ -61,6 +63,43 @@ export async function updateAccount(account: HiringAccount, role: AccountRole, i
     data: { ...input, ...domainFor("website" in input ? input.website : undefined) },
   });
   return accountView(updated, role);
+}
+
+export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+
+const noLogos = () => new HttpError(409, "Individual hiring accounts don't have logos");
+
+/** Stores a new logo for a company or agency, and deletes the one it replaces. */
+export async function setLogo(account: HiringAccount, role: AccountRole, file: { buffer: Buffer; originalName: string }) {
+  if (account.kind === "individual") throw noLogos();
+  const { document } = await documents.store({ type: "account", id: account.id }, file, {
+    types: IMAGE_TYPES,
+    maxBytes: MAX_LOGO_BYTES,
+    status: "processed",
+    noun: "Logos",
+  });
+  const updated = await db.hiringAccount.update({ where: { id: account.id }, data: { logoId: document.id } });
+  // The same image again is stored once, so it may be the current logo.
+  if (account.logoId && account.logoId !== document.id) await removeDocument(account.logoId);
+  return accountView(updated, role);
+}
+
+/** Removes the logo, if there is one. */
+export async function removeLogo(account: HiringAccount): Promise<void> {
+  if (!account.logoId) return;
+  await db.hiringAccount.update({ where: { id: account.id }, data: { logoId: null } });
+  await removeDocument(account.logoId);
+}
+
+async function removeDocument(id: string) {
+  const document = await db.document.findUnique({ where: { id } });
+  if (document) await documents.remove(document);
+}
+
+/** A 5-minute link to the account's logo, for anyone; null if it has none. */
+export async function logoLink(accountId: string) {
+  const account = await db.hiringAccount.findUnique({ where: { id: accountId }, include: { logo: true } });
+  return account?.logo ? documents.downloadLink(account.logo) : null;
 }
 
 /** The hiring accounts the user is in, oldest membership first. */

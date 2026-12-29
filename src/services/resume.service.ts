@@ -1,12 +1,14 @@
 import { extractText, getDocumentProxy } from "unpdf";
 import WordExtractor from "word-extractor";
-import { detectFileType, FILE_TYPES } from "../lib/file-types.js";
+import { detectFileType, DOCUMENT_TYPES, FILE_TYPES, type FileType } from "../lib/file-types.js";
 import { HttpError } from "../lib/http.js";
 
 /** Checks the file's real type from its contents, then pulls out text and contact details. */
 export async function parseResume(file: Buffer) {
   const type = detectFileType(file);
-  if (!type) throw new HttpError(400, "Resume must be a PDF, DOC or DOCX file");
+  if (!type || !(DOCUMENT_TYPES as readonly FileType[]).includes(type)) {
+    throw new HttpError(400, "Resume must be a PDF, DOC or DOCX file");
+  }
 
   let text: string;
   try {

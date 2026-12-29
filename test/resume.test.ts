@@ -41,6 +41,8 @@ test("uses the email as the name when the first line isn't a name", async () => 
 
 test("refuses a file that isn't really a PDF, DOC or DOCX, whatever its name", async () => {
   await assert.rejects(parse(text("just text, renamed to .pdf")), refusedWith(/PDF, DOC or DOCX/));
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(16)]);
+  await assert.rejects(parseResume(png), refusedWith(/PDF, DOC or DOCX/), "an image, though the server knows images");
 });
 
 test("refuses a damaged PDF with a clear message", async () => {

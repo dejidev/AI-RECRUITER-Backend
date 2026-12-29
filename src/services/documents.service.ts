@@ -1,13 +1,29 @@
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "../lib/db.js";
-import { detectFileType, FILE_TYPES } from "../lib/file-types.js";
+import { detectFileType, DOCUMENT_TYPES, FILE_TYPES, type FileType } from "../lib/file-types.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { storage, type FileStorage } from "../lib/storage.js";
-import { Prisma, type Document, type DocumentOwner } from "../generated/prisma/client.js";
+import { Prisma, type Document, type DocumentOwner, type DocumentStatus } from "../generated/prisma/client.js";
 
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 export const DOWNLOAD_LINK_SECONDS = 5 * 60;
+
+/** What a caller accepts. CVs take the defaults; logos accept images, smaller. */
+export interface StoreOptions {
+  types?: readonly FileType[];
+  maxBytes?: number;
+  /** Starts as pending, for text extraction; "processed" for files with no text, such as logos. */
+  status?: DocumentStatus;
+  /** What the files are called in refusals, such as "Logos". */
+  noun?: string;
+}
+
+/** "PDF, DOC or DOCX". */
+const typeList = (types: readonly FileType[]) => {
+  const labels = types.map((t) => FILE_TYPES[t].label);
+  return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}` : (labels[0] ?? "");
+};
 
 /** The seeker or hiring account a file belongs to. */
 export interface Owner {
@@ -28,15 +44,16 @@ export function documentsService(files: FileStorage) {
    * Checks the file, then stores it for the owner. The same file (same SHA-256) from the
    * same owner is stored once: the existing record comes back with `reused: true`.
    */
-  async function store(owner: Owner, file: { buffer: Buffer; originalName: string }) {
+  async function store(owner: Owner, file: { buffer: Buffer; originalName: string }, options: StoreOptions = {}) {
+    const { types = DOCUMENT_TYPES, maxBytes = MAX_DOCUMENT_BYTES, status = "pending", noun = "Files" } = options;
     const { buffer } = file;
     if (buffer.length === 0) throw new HttpError(400, "The file is empty", { code: "INVALID_UPLOAD" });
-    if (buffer.length > MAX_DOCUMENT_BYTES) {
-      throw new HttpError(413, "Files must be 5 MB or smaller", { code: "FILE_TOO_LARGE" });
+    if (buffer.length > maxBytes) {
+      throw new HttpError(413, `${noun} must be ${maxBytes / (1024 * 1024)} MB or smaller`, { code: "FILE_TOO_LARGE" });
     }
     const type = detectFileType(buffer);
-    if (!type) {
-      throw new HttpError(415, "Files must be PDF, DOC or DOCX", { code: "UNSUPPORTED_MEDIA_TYPE" });
+    if (!type || !types.includes(type)) {
+      throw new HttpError(415, `${noun} must be ${typeList(types)}`, { code: "UNSUPPORTED_MEDIA_TYPE" });
     }
 
     const sha256 = createHash("sha256").update(buffer).digest("hex");
@@ -61,6 +78,7 @@ export function documentsService(files: FileStorage) {
           sizeBytes: buffer.length,
           mimeType,
           originalName: cleanName(file.originalName),
+          status,
         },
       });
       return { document, reused: false };

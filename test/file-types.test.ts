@@ -35,5 +35,13 @@ test("refuses anything else, whatever it is named", () => {
   for (const sample of ["", "hello", "%PD", "PK", "<html><body>%PDF-1.4</body></html>"]) {
     assert.equal(detectFileType(Buffer.from(sample)), null, JSON.stringify(sample));
   }
-  assert.equal(detectFileType(Buffer.from("89504e470d0a1a0a", "hex")), null, "a PNG");
+  assert.equal(detectFileType(Buffer.from("89504e47", "hex")), null, "the start of a PNG");
+});
+
+test("recognises PNG, JPEG and WebP images, for logos", () => {
+  assert.equal(detectFileType(Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(16)])), "png");
+  assert.equal(detectFileType(Buffer.concat([Buffer.from("ffd8ffe0", "hex"), Buffer.alloc(16)])), "jpeg");
+  assert.equal(detectFileType(Buffer.from("RIFF\x10\0\0\0WEBPVP8 ", "latin1")), "webp");
+  assert.equal(detectFileType(Buffer.from("RIFF\x10\0\0\0WAVEfmt ", "latin1")), null, "other RIFF files, such as WAV");
+  assert.equal(detectFileType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')), null, "SVG");
 });

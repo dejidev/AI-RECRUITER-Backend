@@ -1,7 +1,8 @@
 import type { RequestHandler } from "express";
+import { HttpError } from "../lib/http.js";
 import { accountOf } from "../middleware/account.js";
 import { authOf } from "../middleware/auth.js";
-import { createAccountBody, updateIndividualBody, updateOrganisationBody } from "../schemas/accounts.schema.js";
+import { accountParams, createAccountBody, updateIndividualBody, updateOrganisationBody } from "../schemas/accounts.schema.js";
 import * as accounts from "../services/accounts.service.js";
 
 export const createAccount: RequestHandler = async (req, res) => {
@@ -22,4 +23,24 @@ export const updateAccount: RequestHandler = async (req, res) => {
   // Each kind has its own fields, so the body is checked once the account is known.
   const schema = account.kind === "individual" ? updateIndividualBody : updateOrganisationBody;
   res.json(await accounts.updateAccount(account, role, schema.parse(req.body)));
+};
+
+export const setLogo: RequestHandler = async (req, res) => {
+  if (!req.file) throw new HttpError(400, "Send the logo as a file in the `logo` field", { code: "INVALID_UPLOAD" });
+  const { account, role } = accountOf(req);
+  res.json(await accounts.setLogo(account, role, { buffer: req.file.buffer, originalName: req.file.originalname }));
+};
+
+export const removeLogo: RequestHandler = async (req, res) => {
+  await accounts.removeLogo(accountOf(req).account);
+  res.status(204).end();
+};
+
+/** Public: redirects to a short-lived link, so pages can use a stable address in <img>. */
+export const getLogo: RequestHandler = async (req, res) => {
+  const link = await accounts.logoLink(accountParams.parse(req.params).accountId);
+  if (!link) throw new HttpError(404, "This hiring account has no logo");
+  // Browsers may reuse the redirect while the link still works.
+  res.set("Cache-Control", "private, max-age=240");
+  res.redirect(302, link.url);
 };

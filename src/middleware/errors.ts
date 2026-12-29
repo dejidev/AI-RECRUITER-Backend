@@ -42,7 +42,7 @@ function toHttpError(err: unknown): HttpError {
 
   if (err instanceof multer.MulterError) {
     return err.code === "LIMIT_FILE_SIZE"
-      ? new HttpError(413, "Resume must be 5 MB or smaller", { code: "FILE_TOO_LARGE" })
+      ? new HttpError(413, "Files must be 5 MB or smaller", { code: "FILE_TOO_LARGE" })
       : new HttpError(400, err.message, { code: "INVALID_UPLOAD" });
   }
 
