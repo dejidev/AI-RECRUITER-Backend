@@ -46,6 +46,7 @@ async function lookup(q: string) {
 let foods = "";
 let sameDomain = "";
 let talent = "";
+let person = "";
 
 before(async () => {
   token = (await signedInUser(api.base, emails)).accessToken;
@@ -54,7 +55,7 @@ before(async () => {
   sameDomain = await create({ kind: "company", name: "Plain Name Holdings", website: `https://${tag}foods.ng/group` });
   await db.hiringAccount.update({ where: { id: sameDomain }, data: { verification: "admin" } });
   talent = await create({ kind: "agency", name: `${tag} Talent` });
-  await create({ kind: "individual", name: `${tag} Person` });
+  person = await create({ kind: "individual", name: `${tag} Person` });
 });
 
 test("names match in any case; individuals never appear, and only what a listing shows", async () => {
@@ -70,6 +71,19 @@ test("names match in any case; individuals never appear, and only what a listing
     verification: "unverified",
     logoUrl: null,
   });
+});
+
+test("done when: each kind can be created and found", async () => {
+  // Companies and agencies are found by lookup, as someone looking for their employer would.
+  const found = await lookup(tag);
+  assert.deepEqual(found.map((a) => [a.id, a.kind]).sort(), [[foods, "company"], [talent, "agency"]].sort());
+  // Someone hiring for themselves is never in lookup; they find their account among their own.
+  const mine = await call(api.base, "/v1/accounts", { token });
+  assert.equal(mine.status, 200);
+  const kinds = new Map(mine.body.data.map((a: { id: string; kind: string }) => [a.id, a.kind]));
+  assert.equal(kinds.get(person), "individual");
+  assert.equal(kinds.get(foods), "company");
+  assert.equal(kinds.get(talent), "agency");
 });
 
 test("a work email, a website or a domain finds the accounts at that domain first", async () => {

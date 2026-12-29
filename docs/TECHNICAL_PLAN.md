@@ -197,7 +197,7 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 
 | Endpoint | Who | Does |
 | --- | --- | --- |
-| `GET /me` | Signed in | The user, their seeker profile status, hiring account memberships and roles |
+| `GET /me` | Signed in | The user and their seeker profile status (their hiring accounts are at `GET /accounts`, so sign-in doesn't pay for that query) |
 | `PATCH /me` | Signed in | Update name and phone number |
 | `POST /me/change-password` | Signed in | Change password with the current one. Signs out other devices |
 | `POST /me/change-email` | Signed in | Start an email change with the password; sends a link to the new address |
@@ -253,11 +253,13 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 
 | Endpoint | Who | Does |
 | --- | --- | --- |
-| `POST /accounts` | Signed in | Create a company, agency or individual account; the creator becomes Owner |
-| `GET /accounts/lookup` | Signed in | Find an existing company by name or domain, to ask to join instead of creating a duplicate |
+| `POST /accounts` | Signed in | Create a company, agency or individual account; the creator becomes Owner. At most 5 owned; staff can't |
+| `GET /accounts` | Signed in | The hiring accounts the user is in, with their role in each |
+| `GET /accounts/lookup` | Signed in | Find an active company or agency by part of its name, its website or a work email address, to ask to join instead of creating a duplicate. Accounts at that domain come first, verified ones first; at most 10; only what a job listing shows. Individuals never appear |
 | `POST /accounts/:id/join-requests` | Signed in | Ask to join a hiring account |
 | `GET`, `PATCH /accounts/:id` | Team / Admin | Read; update the profile |
-| `PUT`, `DELETE …/logo` | Admin | Upload or remove the logo |
+| `PUT`, `DELETE …/logo` | Admin | Upload (PNG, JPEG or WebP, up to 2 MB; companies and agencies) or remove the logo |
+| `GET …/logo` | Public | Redirect to a 5-minute link to the logo, so pages can use a stable address (`logoUrl`) in `<img>` |
 | `POST …/domain-verification` | Admin | Send a code to an address at the company's domain |
 | `POST …/domain-verification/confirm` | Admin | Confirm the code; account becomes domain-verified |
 | `POST …/verification-request` | Owner | Ask staff for admin verification, with supporting details |
@@ -389,7 +391,7 @@ Files go in object storage, and the database keeps only small records about them
 
 ### Rules
 
-- **Private bucket.** Nothing is public. Keys are random, such as `docs/2026/12/<uuid>.pdf`, and never contain names.
+- **Private bucket.** Nothing is public: even logos, which anyone may see, are reached through `GET /accounts/:id/logo`, which redirects to a signed link. Keys are random, such as `docs/2026/12/<uuid>.pdf`, and never contain names.
 - **Downloads** use signed links that expire after 5 minutes and force a download instead of opening in the browser. The API checks permission before creating a link.
 - **Store once.** A seeker's saved resume is used for every application, not copied. Within one seeker or one hiring account, a file with the same hash is stored once.
 - **Database records stay small:** the key, hash, size and type, plus the extracted text and AI results (about 5–20 KB), which search and scoring use.

@@ -25,11 +25,28 @@ Decisions for this milestone:
 | 2. Updating the profile | Done | `PATCH /v1/accounts/:accountId` for owners and admins: only the fields sent change, `null` clears an optional one, and a new website brings its domain. The body is checked against the account's kind once the account is loaded, so an individual can't set company fields. Tests in `test/accounts.test.ts`. |
 | 3. Logos | Done | `PUT` and `DELETE /v1/accounts/:accountId/logo` (owners and admins; the role is checked before the file is read) and the public `GET`, which redirects to a 5-minute link. `lib/file-types.ts` now knows PNG, JPEG and WebP; `documents.store` takes the types, size limit and starting status each use allows, so CVs still refuse images, and so does resume parsing. Replacing a logo deletes the old file. `test/account-logos.test.ts`. |
 | 4. Lookup by name or domain | Done | `GET /v1/accounts/lookup?q=` for any signed-in user. `domainInQuery` in `lib/domains.ts` reads a domain from an email address, website or bare domain. Accounts at that domain come first (verified ones first), then names containing the query or the domain's first part (3 letters or more). Only active companies and agencies, at most 10. Prisma passes `%` and `_` to LIKE as wildcards, so the service escapes them. `test/account-lookup.test.ts`. |
-| 5. Docs, and the "done when" test | Planned | |
+| 5. Docs, and the "done when" test | Done | The plan's hiring account endpoints say what was built (`GET /accounts` instead of memberships in `GET /me`, the logo's public address, how lookup ranks), and the README covers `/v1/accounts`. Migration applied to `dev`. |
+
+The "done when" test, and the other hiring account rules with theirs:
+
+| Rule | Tests |
+| --- | --- |
+| Each kind can be created and found | `test/account-lookup.test.ts` ("done when": companies and agencies through lookup, an individual among its owner's accounts), `test/accounts.test.ts` (each kind created, with its creator as owner) |
+| Each kind keeps to its own profile | `test/accounts.test.ts` (the request's checks, and the database's: individuals have no website, company details or logo) |
+| One owner per account, at most 5 owned per person, none by staff | `test/accounts.test.ts` |
+| Only owners and admins change the profile and logo | `test/accounts.test.ts`, `test/account-logos.test.ts` |
+| Someone else's account answers 404 | `test/accounts.test.ts`, `test/account-logos.test.ts` |
+| A website gives a domain, except on shared platforms | `test/domains.test.ts`, `test/accounts.test.ts` |
+| Logos are PNG, JPEG or WebP up to 2 MB, recognised from their contents; the old one is deleted | `test/account-logos.test.ts`, `test/file-types.test.ts` |
+| CVs and resume parsing still refuse images | `test/resume.test.ts` |
+| Lookup: domain matches first, only active companies and agencies, at most 10, wildcards taken literally | `test/account-lookup.test.ts` |
 
 ## Notes for later
 
 - **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
+- **Domains are whole host names:** `careers.acme.ng` and `acme.ng` count as different domains. Milestone 16's domain verification should decide whether a work email at `acme.ng` verifies an account whose website is on a subdomain; matching the registrable domain needs the public suffix list (`.com.ng`, `.co.uk`).
+- **Lookup's name search reads every row** (`ILIKE '%…%'`). Add a trigram index (`pg_trgm`) on `HiringAccount.name` when there are tens of thousands of accounts.
+- **Suspended, blocked and closed accounts are only hidden from lookup** for now; their members can still edit them. Milestone 36 (staff tools for hiring accounts) decides what each status stops.
 - **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
 - **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
