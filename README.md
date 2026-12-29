@@ -30,7 +30,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | Phase | Milestones | Status |
 | --- | --- | --- |
 | 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | Done |
-| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | In progress: milestones 8 to 11 done, 12 next |
+| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | In progress: milestones 8 to 12 done, 13 next |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
 | 5. Job seekers: profiles, resumes, applying | 21–22 | Planned |

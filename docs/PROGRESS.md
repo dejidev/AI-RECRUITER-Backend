@@ -2,11 +2,52 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 12, two-step verification
+## Current: milestone 13, staff
 
-Branch: `milestone-12-two-step`, from `master`.
+Branch: `milestone-13-staff`, from `master`.
 
-**Done when:** signing in with an authenticator code and with a recovery code are tested.
+**Done when:** a permission check blocks a staff member without the permission.
+
+Decisions for this milestone:
+
+- **Staff are `User` rows with `kind` = `staff`**, as the schema already allows, each with a `StaffProfile` holding their role. A staff account is separate from any member account, so it can't also hire or apply for jobs.
+- **Permissions are names kept in code** (`lib/permissions.ts`), such as `users.manage`. A `StaffRole` row is a named list of them, so super admins can make roles without a code change (the role and staff endpoints come with the admin tools, milestone 35). A super admin has every permission, and only super admins manage staff.
+- **`requireStaff("users.manage")`** guards each `/v1/admin` route: a member gets `403`, and so does a staff member without the permission. It reads the staff profile and role on every admin request, so a role change works at once.
+- **Two-step verification is required for staff.** A new staff member's first sign-in needs only the password, and that session can't use `/v1/admin` (`403` with a new code, `TWO_STEP_REQUIRED`) until they turn two-step on at `/v1/me/two-step`. From then on every sign-in needs a code, and they can't turn it off.
+- **Staff sessions last 12 hours from sign-in**; refreshing doesn't extend them.
+- **The audit log** (`AuditLog`) records each staff action: who did it, what, to which record, why, and from which IP address. It's written in the same transaction as the change, so neither happens without the other. The table refuses updates and deletes (a database trigger), so a bug can't rewrite it. Super admins read it at `GET /v1/admin/audit-log`.
+- **The first super admin comes from a script**, `npm run staff:super-admin`, run on a machine that can reach the database. It asks for the password without showing it, applies the usual password rules, and writes to the audit log.
+- **The first staff tool resets a locked-out user's two-step** (`POST /v1/admin/users/:userId/reset-two-step`, permission `users.manage`): milestone 12 left no way back for someone who loses both the phone and the recovery codes. It needs a reason, ends the user's sessions and emails them. Only a super admin can reset a staff member's.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Staff tables, permissions and `requireStaff` | Planned | |
+| 2. Staff sign-in: required two-step, 12-hour sessions | Planned | |
+| 3. The audit log, and resetting a user's two-step | Planned | |
+| 4. Reading the audit log | Planned | |
+| 5. The super admin script | Planned | |
+| 6. Docs, and the "done when" test | Planned | |
+
+## Notes for later
+
+- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
+- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
+- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
+- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
+- **Someone who loses both the phone and the recovery codes can't sign in** until staff turn their two-step off (`POST /admin/users/:id/reset-two-step`, with the admin tools). Until then, it's a manual database change after checking who they are.
+- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
+- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
+- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
+- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
+- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
+- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
+- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
+
+## Completed milestones
+
+### Milestone 12, two-step verification
+
+Merged into `master` on 29 December 2026 after CI passed on the branch with all 184 tests. The "done when" test held: signing in with an authenticator code and with a recovery code are tested (table below). Two fixes came with it: the worker no longer waits 2 seconds between queued jobs (a backlog of sign-up emails made the worker test time out in CI), and CI names each failed test in an annotation, which can be read without signing in to GitHub.
 
 Decisions for this milestone:
 
@@ -37,23 +78,6 @@ The "done when" tests, and the other two-step rules with theirs:
 | Codes | `test/totp.test.ts` (RFC 6238's examples, one step either side, never twice) |
 | Turning on, new codes, turning off | `test/two-step.test.ts` (password and code needed, 10 codes stored as hashes, old codes replaced, a recovery code can turn it off, staff can't, an email for each) |
 | Encrypted secrets | `test/totp.test.ts` (tied to their context, tamper-proof, `ENCRYPTION_KEY` required) |
-
-## Notes for later
-
-- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
-- **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
-- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
-- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
-- **Someone who loses both the phone and the recovery codes can't sign in** until staff turn their two-step off (`POST /admin/users/:id/reset-two-step`, with the admin tools). Until then, it's a manual database change after checking who they are.
-- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
-- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
-- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
-- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
-- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
-- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
-
-## Completed milestones
 
 ### Milestone 11, account changes
 
