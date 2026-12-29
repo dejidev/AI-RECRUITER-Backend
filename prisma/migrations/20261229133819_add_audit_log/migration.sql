@@ -26,7 +26,7 @@ CREATE TABLE "AuditLog" (
 
 CREATE INDEX "AuditLog_actorId_id_idx" ON "AuditLog"("actorId", "id");
 
-CREATE INDEX "AuditLog_targetType_targetId_id_idx" ON "AuditLog"("targetType", "targetId", "id");
+CREATE INDEX "AuditLog_targetId_id_idx" ON "AuditLog"("targetId", "id");
 
 CREATE INDEX "AuditLog_action_id_idx" ON "AuditLog"("action", "id");
 

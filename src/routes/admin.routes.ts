@@ -4,7 +4,8 @@ import * as admin from "../controllers/admin.controller.js";
 import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from "../lib/openapi.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireStaff } from "../middleware/staff.js";
-import { permissionsBody, reasonBody, staffMeBody, userParams } from "../schemas/admin.schema.js";
+import { pageBody } from "../lib/pagination.js";
+import { auditEntryBody, auditLogQuery, permissionsBody, reasonBody, staffMeBody, userParams } from "../schemas/admin.schema.js";
 import { SUPER_ADMIN } from "../services/staff.service.js";
 
 /**
@@ -16,16 +17,19 @@ export const adminRouter = Router();
 
 adminRouter.get("/me", requireAuth, requireStaff(), admin.getStaffMe);
 adminRouter.get("/permissions", requireAuth, requireStaff(SUPER_ADMIN), admin.listPermissions);
+adminRouter.get("/audit-log", requireAuth, requireStaff(SUPER_ADMIN), admin.getAuditLog);
 adminRouter.post("/users/:userId/reset-two-step", requireAuth, requireStaff("users.manage"), admin.resetTwoStep);
 
 const staffOnly = { security: [{ bearerAuth: [] }] };
 
-/** The 403 every admin route can answer. */
+/** The 403s the admin routes answer: one object each, as the docs list each once. */
 const staffForbidden = (id: string, who: string) =>
   errorResponse(
     id,
     `\`FORBIDDEN\` for a caller who isn't ${who}; \`TWO_STEP_REQUIRED\` for staff who haven't turned on two-step verification yet; \`ACCOUNT_DISABLED\` for a suspended account.`,
   );
+const notStaff = staffForbidden("StaffForbidden", "staff");
+const notSuperAdmin = staffForbidden("SuperAdminForbidden", "a super admin");
 
 export const adminPaths: ZodOpenApiPathsObject = {
   "/v1/admin/me": {
@@ -37,7 +41,7 @@ export const adminPaths: ZodOpenApiPathsObject = {
       responses: {
         200: jsonResponse("The staff member's access.", staffMeBody),
         401: errorResponses.unauthenticated,
-        403: staffForbidden("StaffForbidden", "staff"),
+        403: notStaff,
         500: errorResponses.internalError,
       },
     },
@@ -51,7 +55,24 @@ export const adminPaths: ZodOpenApiPathsObject = {
       responses: {
         200: jsonResponse("Every permission, with what it allows.", permissionsBody),
         401: errorResponses.unauthenticated,
-        403: staffForbidden("SuperAdminForbidden", "a super admin"),
+        403: notSuperAdmin,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/admin/audit-log": {
+    get: {
+      tags: ["Admin"],
+      summary: "The audit log",
+      description:
+        "Every staff action, newest first, with who did it, to what, why and from which IP address. Super admins only. Entries can't be changed or deleted.",
+      ...staffOnly,
+      requestParams: { query: auditLogQuery },
+      responses: {
+        200: jsonResponse("One page of entries.", pageBody(auditEntryBody)),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: notSuperAdmin,
         500: errorResponses.internalError,
       },
     },

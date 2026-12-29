@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { pageQuery } from "../lib/pagination.js";
 import { ALL_PERMISSIONS, PERMISSIONS } from "../lib/permissions.js";
+import { AUDIT_ACTION_NAMES, AUDIT_ACTIONS } from "../lib/audit-actions.js";
 import { id } from "./common.schema.js";
 
 export const permissionName = z.enum(ALL_PERMISSIONS as [string, ...string[]]).meta({
@@ -33,3 +35,33 @@ export const reasonBody = z.strictObject({
 export const permissionsBody = z.strictObject({
   permissions: z.array(z.strictObject({ name: permissionName, description: z.string() })),
 });
+
+const auditAction = z.enum(AUDIT_ACTION_NAMES as [string, ...string[]]).meta({
+  id: "AuditAction",
+  description: Object.entries(AUDIT_ACTIONS)
+    .map(([name, description]) => `\`${name}\`: ${description}.`)
+    .join(" "),
+});
+
+export const auditLogQuery = pageQuery.extend({
+  actorId: id.optional().meta({ description: "Only this staff member's actions." }),
+  action: auditAction.optional().meta({ description: "Only this action." }),
+  targetId: id.optional().meta({ description: "Only actions on this record, such as a user." }),
+});
+
+export const auditEntryBody = z
+  .strictObject({
+    id,
+    createdAt: z.iso.datetime(),
+    actorId: id.nullable().meta({ description: "Who acted; `null` for a script." }),
+    actor: z
+      .strictObject({ name: z.string(), email: z.string() })
+      .nullable()
+      .meta({ description: "The actor's account as it is now; `null` for a script, or if the account is gone." }),
+    action: auditAction,
+    target: z.strictObject({ type: z.string(), id }).nullable().meta({ description: "What it was done to, such as a `user`." }),
+    reason: z.string().nullable(),
+    details: z.record(z.string(), z.unknown()).nullable().meta({ description: "Anything else recorded, such as what changed." }),
+    ipAddress: z.string().nullable(),
+  })
+  .meta({ id: "AuditEntry" });

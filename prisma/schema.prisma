@@ -251,7 +251,7 @@ model AuditLog {
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([actorId, id])
-  @@index([targetType, targetId, id])
+  @@index([targetId, id])
   @@index([action, id])
 }
 
