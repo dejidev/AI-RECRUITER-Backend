@@ -26,7 +26,20 @@ Decisions for this milestone:
 | 3. The audit log, and resetting a user's two-step | Done | `AuditLog` (migration `add_audit_log`): who (not a foreign key, so records outlive accounts), the action, the target, the reason, details and the IP address. A trigger refuses updates, deletes and `TRUNCATE`. `services/audit.service.ts` lists the actions and gives the write to put in the change's transaction. `POST /v1/admin/users/:userId/reset-two-step` (`services/admin-users.service.ts`) needs a reason; it deletes the secret, recovery codes, challenges and sessions, and queues a new `reset` two-step email. `test/reset-two-step.test.ts`. |
 | 4. Reading the audit log | Done | `GET /v1/admin/audit-log` (super admins): newest first, paged, filtered by `actorId`, `action` or `targetId`, each entry naming its actor as their account is now (or `null` once it's gone). The action list moved to `lib/audit-actions.ts`, beside the permissions. The target index is now on `targetId` alone, as ids are unique across tables. `test/audit-log.test.ts`. |
 | 5. The super admin script | Done | `npm run staff:super-admin -- <email> "<name>"` (`scripts/create-super-admin.ts`) asks for the password twice without showing it, or reads two piped lines. `services/super-admin.service.ts` applies the sign-up rules for the address, name and password, refuses an address that has any account, and creates the user, profile and audit entry (`staff.create-super-admin`, no actor) in one transaction. `auditData` lets interactive transactions write audit entries. `test/super-admin.test.ts` also runs the script itself. |
-| 6. Docs, and the "done when" test | Planned | |
+| 6. Docs, and the "done when" test | Done | The plan's staff, permission and audit log rules say what was built; the README covers the script and `/v1/admin`. Migrations applied to `dev`. |
+
+The "done when" test, and the other staff rules with theirs:
+
+| Rule | Tests |
+| --- | --- |
+| A permission check blocks a staff member without the permission | `test/staff.test.ts` (`requireStaff` with and without each permission, super admin only routes), `test/reset-two-step.test.ts` (a real route, refused without `users.manage`) |
+| Members aren't staff, even with a staff profile | `test/staff.test.ts` |
+| Two-step required for staff | `test/staff.test.ts` and `test/staff-sign-in.test.ts` (admin routes closed until it's on, then a code at every sign-in) |
+| Staff sessions last 12 hours | `test/staff-sign-in.test.ts` (refreshing doesn't extend them; the cookie ends with the session) |
+| Roles and permissions, read at each request | `test/staff.test.ts` (unknown names ignored, a change works at once, the database's checks) |
+| The audit log | `test/reset-two-step.test.ts` (who, what, whom, why and where; no changes, deletes or emptying; entries outlive accounts), `test/audit-log.test.ts` (super admins only, newest first, filters, paging) |
+| Resetting a user's two-step | `test/reset-two-step.test.ts` (a reason, signed out everywhere, an email, a staff member's needs a super admin, never your own) |
+| The super admin script | `test/super-admin.test.ts` (a new address only, the sign-up rules, the audit entry, the script run with piped passwords) |
 
 ## Notes for later
 
@@ -34,7 +47,9 @@ Decisions for this milestone:
 - **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
 - **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
-- **Someone who loses both the phone and the recovery codes can't sign in** until staff turn their two-step off (`POST /admin/users/:id/reset-two-step`, with the admin tools). Until then, it's a manual database change after checking who they are.
+- **Make the first super admin on production** with `npm run staff:super-admin`, with `DATABASE_URL` set to production's direct URL in the shell, then sign in and turn on two-step verification at once: until then, anyone who learns the password could turn it on with their own phone. Write down how support checks who someone is before resetting their two-step.
+- **Users' own security changes aren't in the audit log** (password, email and two-step changes they make themselves); the security emails cover them. Add them if support needs the history.
+- **The audit log can't be trimmed:** its trigger refuses deletes. If a retention period is ever needed, a migration has to drop the trigger for the clean-up.
 - **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
 - **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.

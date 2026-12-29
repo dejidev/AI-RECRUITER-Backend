@@ -131,6 +131,7 @@ On GitHub, CI runs the same tests on every push to any branch, and on pull reque
 | `npm run db:deploy` | Apply migrations to the database in `.env` |
 | `npm run db:studio` | Browse the database in Prisma Studio |
 | `npm run check:storage` | Upload, download and delete a small file in the bucket set in `.env`, to check the storage keys |
+| `npm run staff:super-admin -- <email> "<name>"` | Create a super admin, a staff account with every permission, in the database in `DATABASE_URL` (one set in the shell wins over `.env`). It asks for the password twice; the new super admin then signs in and turns on two-step verification |
 
 ## Project structure
 
@@ -178,6 +179,7 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 - **Forms open to anyone need a CAPTCHA.** Sign-up and forgot-password take the Turnstile widget's token as `captchaToken`. A refused one is `CAPTCHA_FAILED`: reset the widget so the person can try again.
 - **Sign-in also sets a `device_id` cookie**, sent only to sign-in, so a sign-in from a browser the account hasn't used emails the owner. The frontend needs nothing extra for it.
 - **Two-step verification:** for an account that has it on, a right password answers `202` with a `challengeToken` instead of tokens. Send it with the authenticator app's 6-digit `code` (or a `recoveryCode`) to `POST /v1/auth/sign-in/two-step`, which answers like sign-in. The challenge lasts 5 minutes; a `401` there means starting again from the password.
+- **Staff tools live under `/v1/admin`**, each needing a staff permission (`GET /v1/admin/me` lists yours). Until a staff member turns on two-step verification they answer `403` with `TWO_STEP_REQUIRED`; after that, every staff sign-in needs a code, and a staff session ends 12 hours after signing in.
 - **Repeated wrong passwords slow sign-in down**, then pause it for 15 minutes: the answer is `429` with a `Retry-After` header in seconds. "Forgot password" works during a pause and ends it.
 - **The API docs are generated from the code**, from the same Zod schemas that check requests, so they can't drift from it. Browse them at `/v1/docs/`; the OpenAPI document itself is at `/v1/openapi.json`, for generating a typed client in the frontend.
 - **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.

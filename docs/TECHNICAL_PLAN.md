@@ -97,11 +97,11 @@ The prototype API and its tables were removed in milestone 4.
 - **Sessions table:** users can see and sign out their devices, and staff can end any user's sessions.
 - **Email links** (verification, password reset, email changes, invitations): single-use random tokens (32 bytes), stored as SHA-256 hashes in `EmailToken` with the account's address when they were made, expiring in 1 hour to 7 days (verification: 24 hours). Email changes also store the address to change to (or, for an undo, to put back) in `newEmail`. A newer link doesn't cancel older ones, so a retried send can't break a link already delivered; using one deletes the user's others for the same purpose. A link only works while the account still has the address it went to. Links open frontend pages (`/verify-email?token=...`), which send the token to the API, so opening a link changes nothing by itself and email scanners can't use links up.
 - **Secrets the server reads back**, such as authenticator secrets, are encrypted with AES-256-GCM under `ENCRYPTION_KEY`, a setting of its own (`lib/encryption.ts`). Each value is tied to what it is and whose it is, so a value copied to another row won't decrypt, and carries a version for a future key change. Recovery codes, which only need checking, are stored as HMACs under a key derived from it.
-- **Staff:** separate accounts, authenticator code required at every sign-in, sessions limited to 12 hours.
+- **Staff:** separate accounts (`kind` = `staff`, with a `StaffProfile` holding the role), authenticator code required at every sign-in, sessions limited to 12 hours from signing in, which refreshing doesn't extend. A new staff member's first sign-in needs only the password, and that session can't use `/admin` (`TWO_STEP_REQUIRED`) until two-step is on; staff can't turn it off. The first super admin comes from a script, `npm run staff:super-admin`; super admins make the other staff.
 
 ### Three permission checks
 
-1. **Staff permissions.** Each staff role is a list of permission names such as `jobs.moderate`, `accounts.merge` or `billing.refund`. Routes declare what they need: `requireStaff("accounts.merge")`. Super admin has every permission.
+1. **Staff permissions.** Each staff role is a list of permission names such as `jobs.moderate`, `accounts.merge` or `billing.refund`, kept in code (`lib/permissions.ts`); a name the code no longer has grants nothing. Routes declare what they need: `requireStaff("accounts.merge")`, which reads the role at every request, so a change works at once. Super admin has every permission, and only super admins manage staff.
 2. **Hiring account roles.** Hiring routes sit under `/v1/accounts/:accountId/`. Middleware loads the member's role and checks it against a permission map in code (Owner > Admin > Lead hiring manager > Team member).
 3. **Job access.** Owners and admins see every job. A lead hiring manager sees the jobs they lead. A team member sees only the jobs they're assigned to. This check lives in the pipeline service, so it applies in the worker too.
 
@@ -119,8 +119,9 @@ Job seeker routes only need a signed-in user with a seeker profile, and only eve
 | CAPTCHA | Cloudflare Turnstile on sign-up and forgot-password, the forms open to anyone. If Cloudflare can't be reached the request is refused (`503`): the CAPTCHA is there to stop abuse. |
 | Email verification | A link is emailed after sign-up; a new one can be asked for once a minute. Required before posting a job or applying, each checked when it's built; signing in works before. |
 | Failed sign-ins | Counted per email address and per IP address. An email gets 5 failures free, then each try waits longer (1, 2, 4, 8, 16 seconds), and the 10th locks it for 15 minutes and emails the owner. An IP address gets 20 free and is locked at 50, as many people share one mobile network address; waits there stop growing at a minute. Unknown emails are counted the same way, so a lock reveals nothing. Tries are refused (`429` with `Retry-After`) before the password is checked. A count starts again after 15 minutes without a failure; signing in or resetting the password clears the email's. |
-| Two-step verification | Required for staff (milestone 13), optional for everyone else and recommended for hiring account owners. Authenticator app codes: 6 digits every 30 seconds, one step either side accepted, and each code works once. Turning it on needs the password (so a stolen session can't turn it on and lock the owner out) and a code, and gives 10 single-use recovery codes, shown once. With it on, a right password answers with a challenge that lasts 5 minutes and allows 5 wrong codes; a code or a recovery code finishes the sign-in. Wrong codes count as failed sign-ins, and the count clears only when a sign-in finishes. New recovery codes need a code and replace the old ones. Turning it off needs the password and a code or a recovery code; staff can't. |
+| Two-step verification | Required for staff, optional for everyone else and recommended for hiring account owners. Authenticator app codes: 6 digits every 30 seconds, one step either side accepted, and each code works once. Turning it on needs the password (so a stolen session can't turn it on and lock the owner out) and a code, and gives 10 single-use recovery codes, shown once. With it on, a right password answers with a challenge that lasts 5 minutes and allows 5 wrong codes; a code or a recovery code finishes the sign-in. Wrong codes count as failed sign-ins, and the count clears only when a sign-in finishes. New recovery codes need a code and replace the old ones. Turning it off needs the password and a code or a recovery code; staff can't. |
 | Security emails | Sent for a password change or reset, a sign-in lock, an email change (and its undo), two-step turned on or off, new recovery codes, a recovery code used to sign in (with how many are left), and a sign-in from a new device. A browser is recognised by a random `device_id` cookie set at sign-in (`httpOnly`, sent only to sign-in, kept a year), whose hash is kept per account; an account's first device isn't announced. The new-device email names the device, IP address and time (West Africa Time). None of these can be turned off. |
+| Audit log | Every staff action is recorded in the same transaction as the change: who, what, to which record, why and from which IP address. Actions that change someone's account need a reason. The database refuses to change or delete entries, and they outlive the accounts they name. Super admins read it. |
 | Sessions | Users can see their signed-in devices (described as, say, "Chrome on Windows", with the IP address, when each signed in and when it was last used) and sign any of them out. "Sign out everywhere" ends all of them, this one included. |
 | Notification settings | Per topic, for email: application updates, new applicants and interview reminders (on by default) and product news (off until chosen, as marketing needs consent). Security emails aren't a topic. |
 | Deleting an account | Needs the password. A 14-day grace period allows cancelling, then all personal data and files are deleted. Blocked while the user is the only owner of a hiring account: ownership must be transferred or the account closed first. |
@@ -346,12 +347,13 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `â
 
 | Endpoint | Who | Does |
 | --- | --- | --- |
+| `GET /admin/me` | Staff | Your role and permissions, so the admin console shows only the tools you may use |
 | `GET /admin/stats` | Staff | Dashboard numbers and growth |
 | `GET /admin/users`, `/:id` | Staff: users.read | Search and view users |
 | `POST /admin/users/:id/suspend`, `/ban`, `/reactivate` | Staff: users.manage | Change status, with a reason |
 | `POST /admin/users/:id/sign-out-everywhere` | Staff: users.manage | End all their sessions |
 | `POST /admin/users/:id/send-password-reset` | Staff: users.support | Email them a reset link (staff never set passwords) |
-| `POST /admin/users/:id/reset-two-step` | Staff: users.manage | Turn off two-step for a locked-out user, after checking identity |
+| `POST /admin/users/:id/reset-two-step` | Staff: users.manage | Turn off two-step for a locked-out user, after checking identity, with a reason; signs them out everywhere and emails them. A staff member's needs a super admin |
 | `GET /admin/accounts`, `/:id` | Staff: accounts.read | Search and view hiring accounts, with likely duplicates |
 | `POST /admin/accounts/:id/verify`, `/unverify` | Staff: accounts.verify | Set admin verification |
 | `POST /admin/accounts/:id/block`, `/suspend`, `/reactivate` | Staff: accounts.manage | Change status, with a reason |
@@ -370,7 +372,7 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `â
 | `GET /admin/ai-usage` | Staff: billing.read | AI spend overall and per account |
 | `GET`, `PATCH /admin/settings` | Super admin | Trial size, AI budget, scam phrases, retention period |
 | `/admin/categories`, `/skills`, `/locations` | Staff: content.manage | Manage the lists used in forms |
-| `GET /admin/audit-log` | Super admin | Every staff action, searchable |
+| `GET /admin/audit-log` | Super admin | Every staff action, newest first, by who, action or record |
 
 ### System
 
