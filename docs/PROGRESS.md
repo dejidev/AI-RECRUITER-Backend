@@ -25,13 +25,26 @@ Decisions for this milestone:
 | 2. Setting up and turning on two-step, with recovery codes | Done | `GET /v1/me/two-step`, `POST /v1/me/two-step/setup` and `/enable`, in `services/two-step.service.ts`. The secret and the last used step are columns on `User` (sign-in already loads that row); codes go in `RecoveryCode` (migration `add_two_step`), made by `lib/recovery-codes.ts`. One job, `email.two-step`, carries which change it was. `fieldError` moved to `lib/http.ts` for both services. `test/two-step.test.ts`. |
 | 3. Sign-in with an authenticator code | Done | With two-step on, a right password answers `202` with a challenge (`SignInChallenge`, migration `add_sign_in_challenges`); `POST /v1/auth/sign-in/two-step` finishes with a code. Failures are only cleared once a sign-in finishes, so each new challenge doesn't reset the lockout. `queueEmail` moved to `lib/queue.ts`, as the two-step and sign-in services now use each other. `test/two-step-sign-in.test.ts`. |
 | 4. Recovery codes: signing in with one, making new ones; turning two-step off | Done | The second sign-in step takes `code` or `recoveryCode` (exactly one); using a recovery code deletes it and emails the owner with how many are left. `POST /v1/me/two-step/recovery-codes` (a code from the app) and `/disable` (the password and a code or a recovery code; `403` for staff). Turning off also deletes pending challenges. Tests in `test/two-step-sign-in.test.ts` and `test/two-step.test.ts`. |
-| 5. Docs, and the "done when" tests | To do | |
+| 5. Docs, and the "done when" tests | Done | The plan's two-step rule says what was built; the README covers `ENCRYPTION_KEY` and the two-step sign-in. Migrations applied to `dev`. |
+
+The "done when" tests, and the other two-step rules with theirs:
+
+| Rule | Tests |
+| --- | --- |
+| Signing in with an authenticator code | `test/two-step-sign-in.test.ts` (a challenge instead of tokens, the code finishes it, the challenge and the code each work once, the device cookie and new-device email after the second step) |
+| Signing in with a recovery code | `test/two-step-sign-in.test.ts` (case, spaces and dashes ignored, each works once, the owner told how many are left, exactly one of code and recovery code) |
+| Wrong codes and the lockout | `test/two-step-sign-in.test.ts` (5 per challenge, each a failed sign-in, the count kept until a sign-in finishes, expired challenges) |
+| Codes | `test/totp.test.ts` (RFC 6238's examples, one step either side, never twice) |
+| Turning on, new codes, turning off | `test/two-step.test.ts` (password and code needed, 10 codes stored as hashes, old codes replaced, a recovery code can turn it off, staff can't, an email for each) |
+| Encrypted secrets | `test/totp.test.ts` (tied to their context, tamper-proof, `ENCRYPTION_KEY` required) |
 
 ## Notes for later
 
 - **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
 - **Expired sessions stay in the table** until their refresh token comes back, used or expired `SignInChallenge` rows stay too, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
+- **Set `ENCRYPTION_KEY` on the host, and keep a copy somewhere safe.** Losing or changing it breaks every user's two-step verification. Changing keys later needs a second key and the `v2.` prefix `lib/encryption.ts` leaves room for.
+- **Someone who loses both the phone and the recovery codes can't sign in** until staff turn their two-step off (`POST /admin/users/:id/reset-two-step`, with the admin tools). Until then, it's a manual database change after checking who they are.
 - **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
 - **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
