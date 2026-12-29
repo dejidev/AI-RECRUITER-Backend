@@ -70,6 +70,15 @@ export const createAccountBody = z.discriminatedUnion("kind", [
 ]);
 export type CreateAccountInput = z.infer<typeof createAccountBody>;
 
+/** Changes to a company's or agency's profile: only the fields sent change; null clears one. */
+export const updateOrganisationBody = z
+  .strictObject({ ...organisationFields, name: organisationFields.name.optional() })
+  .meta({ id: "UpdateHiringAccount", description: "Individuals can set only `name`, `location` and `about` (up to 500 characters)." });
+
+export const updateIndividualBody = z.strictObject({ ...individualFields, name: individualFields.name.optional() });
+
+export type UpdateAccountInput = z.infer<typeof updateOrganisationBody> | z.infer<typeof updateIndividualBody>;
+
 export const accountBody = z
   .strictObject({
     id,

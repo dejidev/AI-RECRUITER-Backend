@@ -157,3 +157,50 @@ test("the database keeps hiring accounts and owners valid", async () => {
   await db.user.delete({ where: { id: other.userId } });
   assert.equal(await db.membership.count({ where: { accountId: id } }), 1, "a deleted user's memberships go with them");
 });
+
+test("owners and admins update the profile; other members can't", async () => {
+  const owner = await signedInUser(api.base, emails);
+  const account = await create(owner.accessToken, { kind: "company", name: "Old Name", website: "old.ng", size: "1-10" });
+  const id: string = account.body.id;
+  const patch = (accessToken: string, body: unknown) => call(api.base, `/v1/accounts/${id}`, { method: "PATCH", token: accessToken, body });
+
+  const res = await patch(owner.accessToken, { name: "New Name", website: "https://www.new.ng", industry: "Retail" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.name, "New Name");
+  assert.equal(res.body.domain, "new.ng", "the domain follows the website");
+  assert.equal(res.body.size, "1-10", "fields not sent stay");
+  assert.equal(res.body.role, "owner");
+
+  const cleared = await patch(owner.accessToken, { website: null, size: null });
+  assert.deepEqual([cleared.body.website, cleared.body.domain, cleared.body.size], [null, null, null]);
+  assert.equal((await patch(owner.accessToken, { name: null })).status, 400, "the name can't be cleared");
+  assert.equal((await patch(owner.accessToken, { kind: "agency" })).status, 400, "nor the kind changed");
+
+  const roles = ["admin", "lead_hiring_manager", "team_member"] as const;
+  const members = await Promise.all(roles.map(() => signedInUser(api.base, emails)));
+  await db.membership.createMany({ data: members.map((m, i) => ({ accountId: id, userId: m.userId, role: roles[i] ?? "team_member" })) });
+  const [admin, lead, teamMember] = members;
+  const byAdmin = await patch(admin?.accessToken ?? "", { location: "Abuja" });
+  assert.equal(byAdmin.status, 200);
+  assert.equal(byAdmin.body.role, "admin");
+  for (const member of [lead, teamMember]) {
+    assert.equal((await patch(member?.accessToken ?? "", { location: "Kano" })).status, 403);
+    assert.equal((await call(api.base, `/v1/accounts/${id}`, { token: member?.accessToken })).status, 200, "but can read it");
+  }
+  const outsider = await signedInUser(api.base, emails);
+  assert.equal((await patch(outsider.accessToken, { location: "Kano" })).status, 404);
+  const row = await db.hiringAccount.findUniqueOrThrow({ where: { id } });
+  assert.equal(row.location, "Abuja");
+});
+
+test("an individual's profile takes only its own fields", async () => {
+  const user = await signedInUser(api.base, emails);
+  const account = await create(user.accessToken, { kind: "individual", name: "Ada Obi" });
+  const patch = (body: unknown) => call(api.base, `/v1/accounts/${account.body.id}`, { method: "PATCH", token: user.accessToken, body });
+  const res = await patch({ about: "Looking for a driver in Yaba.", location: "Yaba, Lagos" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.about, "Looking for a driver in Yaba.");
+  for (const body of [{ website: "ada.ng" }, { size: "1-10" }, { about: "x".repeat(501) }]) {
+    assert.equal((await patch(body)).status, 400, JSON.stringify(body));
+  }
+});

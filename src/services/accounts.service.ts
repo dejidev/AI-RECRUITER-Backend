@@ -2,7 +2,7 @@ import type { AccountRole, HiringAccount, User } from "../generated/prisma/clien
 import { db } from "../lib/db.js";
 import { websiteDomain } from "../lib/domains.js";
 import { HttpError } from "../lib/http.js";
-import type { CreateAccountInput } from "../schemas/accounts.schema.js";
+import type { CreateAccountInput, UpdateAccountInput } from "../schemas/accounts.schema.js";
 
 /** How many hiring accounts one person can own, against spam. */
 export const MAX_OWNED_ACCOUNTS = 5;
@@ -52,6 +52,15 @@ export async function createAccount(user: User, input: CreateAccountInput) {
     },
   });
   return accountView(account, "owner");
+}
+
+/** Changes the profile: only the fields given. A new website brings its domain. */
+export async function updateAccount(account: HiringAccount, role: AccountRole, input: UpdateAccountInput) {
+  const updated = await db.hiringAccount.update({
+    where: { id: account.id },
+    data: { ...input, ...domainFor("website" in input ? input.website : undefined) },
+  });
+  return accountView(updated, role);
 }
 
 /** The hiring accounts the user is in, oldest membership first. */

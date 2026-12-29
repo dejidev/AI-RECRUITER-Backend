@@ -22,7 +22,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Hiring accounts and owners: create, list yours, read one | Done | `HiringAccount` and `Membership` (migration `add_hiring_accounts`; the database checks each field, that individuals have no website, company details or logo, and one owner per account). `POST /v1/accounts`, `GET /v1/accounts` and `GET /v1/accounts/:accountId` in `services/accounts.service.ts`; `middleware/account.ts` (`requireAccountRole`). `lib/domains.ts` turns websites into domains and knows the shared platforms. `test/accounts.test.ts`, `test/domains.test.ts`. |
-| 2. Updating the profile | Planned | |
+| 2. Updating the profile | Done | `PATCH /v1/accounts/:accountId` for owners and admins: only the fields sent change, `null` clears an optional one, and a new website brings its domain. The body is checked against the account's kind once the account is loaded, so an individual can't set company fields. Tests in `test/accounts.test.ts`. |
 | 3. Logos | Planned | |
 | 4. Lookup by name or domain | Planned | |
 | 5. Docs, and the "done when" test | Planned | |

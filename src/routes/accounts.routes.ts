@@ -5,7 +5,13 @@ import { errorResponse, errorResponses, jsonResponse } from "../lib/openapi.js";
 import { requireAccountRole } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
-import { accountBody, accountListBody, accountParams, createAccountBody } from "../schemas/accounts.schema.js";
+import {
+  accountBody,
+  accountListBody,
+  accountParams,
+  createAccountBody,
+  updateOrganisationBody,
+} from "../schemas/accounts.schema.js";
 
 /**
  * /v1/accounts: hiring accounts (companies, agencies and individuals). Routes for one
@@ -16,6 +22,7 @@ export const accountsRouter = Router();
 accountsRouter.post("/", limit(20, 60), requireAuth, accounts.createAccount);
 accountsRouter.get("/", requireAuth, accounts.listMyAccounts);
 accountsRouter.get("/:accountId", requireAuth, requireAccountRole(), accounts.getAccount);
+accountsRouter.patch("/:accountId", requireAuth, requireAccountRole("admin"), accounts.updateAccount);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
 
@@ -68,6 +75,23 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
+        404: notFound,
+        500: errorResponses.internalError,
+      },
+    },
+    patch: {
+      tags: ["Hiring accounts"],
+      summary: "Update a hiring account's profile",
+      description:
+        "For the owner and admins. Only the fields sent change; `null` clears an optional one. A new website brings its domain. The kind can't change.",
+      ...signedIn,
+      requestParams: { path: accountParams },
+      requestBody: { required: true, content: { "application/json": { schema: updateOrganisationBody } } },
+      responses: {
+        200: jsonResponse("The updated hiring account.", accountBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: errorResponse("NotAccountAdmin", "The caller is in the account but isn't its owner or an admin: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account."),
         404: notFound,
         500: errorResponses.internalError,
       },
