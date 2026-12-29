@@ -14,6 +14,7 @@ Decisions for this milestone:
 - **Members manage only those ranked below them, and give only roles below their own.** The owner manages admins and below; admins manage leads and team members; a lead manages only their own team members (inviting and removing them, not changing roles). Nobody changes their own role. The owner role moves only by transfer.
 - **A team member can report to a lead** (`Membership.leadId`): the lead who invited them, or one an admin picks. Only team members have one, and it must be a lead in the same account. If the lead leaves or gets another role, their team members stay, without a lead.
 - **Invitations go to an email address, with a role** (and for a team member, perhaps a lead). The link works for 7 days; resending sends the same link and gives it 7 more days. The link is computed from the invitation's id with a server key, as refresh tokens are, so the database holds nothing that could be used as one, and a retried email carries a link that still works. One pending invitation per address per account. Answered and cancelled invitations stay as history (a clean-up job can remove old ones later).
+- **An individual's account has no other members**, as it's one person hiring for themselves: invitations to one are refused.
 - **Accepting needs a signed-in user with the invited address.** Accepting also confirms that address if it wasn't yet, as the link proves the mailbox is theirs; someone new signs up from the invitation page first. Staff can't join. Someone already in the account gets `409`.
 - **Limits against using invitations to send spam:** the inviter's own email must be confirmed; an account has at most 50 pending invitations and sends at most 100 new ones a day; each invitation is sent at most 4 times, 10 minutes apart.
 - **Removing a member, or leaving, takes effect at once**, as every request checks the membership. Their pending invitations are cancelled. The owner can't leave or be removed: they transfer ownership first. Handing a removed member's jobs to the remover (plan) comes with jobs, in milestone 18.
@@ -21,9 +22,9 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. The permission map, leads, and the members list | Planned | |
-| 2. Sending invitations: send, list, cancel, resend | Planned | |
-| 3. Answering invitations: see, accept, decline | Planned | |
+| 1. The permission map, leads, and the members list | Done | `lib/account-permissions.ts` lists each role's permissions; `requireAccountPermission` replaces `requireAccountRole`, and its `403` says who may ("Only the owner or an admin of the hiring account can do this"). `Membership.leadId` (migration `add_membership_leads`): a check allows it only on team members, a trigger that it's a lead in the same account, and another clears it when the lead gets another role. `GET /v1/accounts/:accountId/members` (any member, paged) in `services/members.service.ts`. `test/members.test.ts`. |
+| 2. Sending invitations: send, list, cancel, resend | Done | `Invitation` (migration `add_invitations`; the database checks the role isn't owner, one pending invitation per address, and that the sender and lead are in the account). `POST` and `GET /v1/accounts/:accountId/invitations`, `DELETE …/:invitationId` and `POST …/:invitationId/resend` in `services/invitations.service.ts`, and the `email.invitation` job. Links are `<id>.<HMAC>` (`lib/tokens.ts`). `test/invitations.test.ts`. |
+| 3. Answering invitations: see, accept, decline | Done | `GET /v1/invitations/:token` (public), `POST …/accept` and `…/decline` (signed in with the invited address). A link that ended answers `410` saying how. `test/accept-invitation.test.ts`, which also has the "done when" test. |
 | 4. Changing roles, removing members, leaving | Planned | |
 | 5. Transferring ownership | Planned | |
 | 6. Docs, and the "done when" test | Planned | |

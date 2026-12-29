@@ -3,7 +3,7 @@ import type { ZodOpenApiPathsObject } from "zod-openapi";
 import * as accounts from "../controllers/accounts.controller.js";
 import { z } from "zod";
 import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from "../lib/openapi.js";
-import { requireAccountRole } from "../middleware/account.js";
+import { requireAccountPermission } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
 import { upload } from "../middleware/upload.js";
@@ -19,7 +19,7 @@ import {
 
 /**
  * /v1/accounts: hiring accounts (companies, agencies and individuals). Routes for one
- * account check the caller's role in it with requireAccountRole.
+ * account check the caller's permissions in it with requireAccountPermission.
  */
 export const accountsRouter = Router();
 
@@ -27,11 +27,11 @@ accountsRouter.post("/", limit(20, 60), requireAuth, accounts.createAccount);
 accountsRouter.get("/", requireAuth, accounts.listMyAccounts);
 // Before /:accountId, which would take "lookup" for an id.
 accountsRouter.get("/lookup", limit(60, 15), requireAuth, accounts.lookupAccounts);
-accountsRouter.get("/:accountId", requireAuth, requireAccountRole(), accounts.getAccount);
-accountsRouter.patch("/:accountId", requireAuth, requireAccountRole("admin"), accounts.updateAccount);
+accountsRouter.get("/:accountId", requireAuth, requireAccountPermission("account.read"), accounts.getAccount);
+accountsRouter.patch("/:accountId", requireAuth, requireAccountPermission("account.edit"), accounts.updateAccount);
 // The role is checked before the file is read.
-accountsRouter.put("/:accountId/logo", limit(30, 15), requireAuth, requireAccountRole("admin"), upload.single("logo"), accounts.setLogo);
-accountsRouter.delete("/:accountId/logo", requireAuth, requireAccountRole("admin"), accounts.removeLogo);
+accountsRouter.put("/:accountId/logo", limit(30, 15), requireAuth, requireAccountPermission("account.edit"), upload.single("logo"), accounts.setLogo);
+accountsRouter.delete("/:accountId/logo", requireAuth, requireAccountPermission("account.edit"), accounts.removeLogo);
 accountsRouter.get("/:accountId/logo", accounts.getLogo);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
@@ -41,7 +41,7 @@ const notAdmin = errorResponse(
   "The caller is in the account but isn't its owner or an admin: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
 );
 
-const notFound = errorResponse(
+export const accountNotFound = errorResponse(
   "HiringAccountNotFound",
   "No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.",
 );
@@ -108,7 +108,7 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
-        404: notFound,
+        404: accountNotFound,
         500: errorResponses.internalError,
       },
     },
@@ -125,7 +125,7 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: notAdmin,
-        404: notFound,
+        404: accountNotFound,
         500: errorResponses.internalError,
       },
     },
@@ -164,7 +164,7 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         400: errorResponse("LogoMissing", "No file in the `logo` field, or an empty one: `INVALID_UPLOAD`."),
         401: errorResponses.unauthenticated,
         403: notAdmin,
-        404: notFound,
+        404: accountNotFound,
         409: errorResponse("IndividualsHaveNoLogo", "Individual hiring accounts don't have logos: `CONFLICT`."),
         413: errorResponse("LogoTooLarge", "The image is over 2 MB: `FILE_TOO_LARGE`."),
         415: errorResponse("LogoNotAnImage", "The file isn't a PNG, JPEG or WebP image: `UNSUPPORTED_MEDIA_TYPE`."),
@@ -183,7 +183,7 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: notAdmin,
-        404: notFound,
+        404: accountNotFound,
         500: errorResponses.internalError,
       },
     },

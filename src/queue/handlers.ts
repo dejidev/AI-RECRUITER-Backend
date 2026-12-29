@@ -12,6 +12,7 @@ import {
   sendSignUpAttemptEmail,
   sendVerificationEmail,
 } from "../services/account-emails.service.js";
+import { sendInvitationEmail } from "../services/invitations.service.js";
 import type { JobData, JobName } from "./jobs.js";
 
 /** Does one job. What it returns is saved as the job's output. */
@@ -37,4 +38,5 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "email.email-changed": (job) => sendEmailChangedNotice(job.data.userId, job.data.oldEmail, job.data.newEmail),
   "email.email-change-undone": (job) => sendEmailChangeUndoneEmail(job.data.userId, job.id),
   "email.two-step": (job) => sendTwoStepEmail(job.data.userId, job.data.event, job.id),
+  "email.invitation": (job) => sendInvitationEmail(job.data.invitationId, job.id),
 };

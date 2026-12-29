@@ -206,13 +206,13 @@ model EmailToken {
 
 /// A named list of staff permissions, such as "Support". Super admins manage roles.
 model StaffRole {
-  id          String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name        String         @unique
-  description String         @default("")
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String   @unique
+  description String   @default("")
   /// Names from src/lib/permissions.ts. A name the code no longer has grants nothing.
-  permissions String[]       @default([])
-  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  permissions String[] @default([])
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   staff StaffProfile[]
 }
@@ -352,7 +352,8 @@ model HiringAccount {
   createdAt    DateTime                  @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime                  @updatedAt @db.Timestamptz(3)
 
-  members Membership[]
+  members     Membership[]
+  invitations Invitation[]
 
   @@index([domain])
 }
@@ -367,15 +368,65 @@ enum AccountRole {
 
 /// One person in one hiring account. Each account has exactly one owner.
 model Membership {
-  id        String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  accountId String        @db.Uuid
-  account   HiringAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  userId    String        @db.Uuid
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role      AccountRole
-  createdAt DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+  id                String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId         String        @db.Uuid
+  account           HiringAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId            String        @db.Uuid
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role              AccountRole
+  /// For a team member: the lead hiring manager they report to, a lead in the same account
+  /// (a trigger checks both). Cleared when the lead leaves or gets another role.
+  leadId            String?       @db.Uuid
+  lead              Membership?   @relation("Leads", fields: [leadId], references: [id], onDelete: SetNull)
+  team              Membership[]  @relation("Leads")
+  invitationsSent   Invitation[]  @relation("InvitationsSent")
+  invitationsAsLead Invitation[]  @relation("InvitationLead")
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
 
   @@unique([accountId, userId])
   @@index([userId])
+  @@index([leadId])
+}
+
+/// Where an invitation stands. Answered and cancelled ones stay as history.
+enum InvitationStatus {
+  pending
+  accepted
+  declined
+  cancelled
+}
+
+/// An invitation to join a hiring account, sent to an email address (milestone 15). The
+/// link's token is computed from the id with a server key (src/lib/tokens.ts), so this
+/// table holds nothing that works as a link.
+model Invitation {
+  id          String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId   String           @db.Uuid
+  account     HiringAccount    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Lowercased, as users' addresses are. One pending invitation per address per account.
+  email       String
+  /// Never owner: ownership moves only by transfer.
+  role        AccountRole
+  /// For a team member: the lead they will report to, a lead in the same account. Cleared
+  /// if that lead leaves or gets another role.
+  leadId      String?          @db.Uuid
+  lead        Membership?      @relation("InvitationLead", fields: [leadId], references: [id], onDelete: SetNull)
+  /// The member who sent it, in the same account. Their invitations go when they do.
+  invitedById String           @db.Uuid
+  invitedBy   Membership       @relation("InvitationsSent", fields: [invitedById], references: [id], onDelete: Cascade)
+  status      InvitationStatus @default(pending)
+  /// How many times it was emailed: at most 4, at least 10 minutes apart.
+  sendCount   Int              @default(1)
+  lastSentAt  DateTime         @default(now()) @db.Timestamptz(3)
+  /// 7 days after the last send.
+  expiresAt   DateTime         @db.Timestamptz(3)
+  /// When it was accepted, declined or cancelled.
+  answeredAt  DateTime?        @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@index([invitedById])
+  @@index([leadId])
 }

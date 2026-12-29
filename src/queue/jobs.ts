@@ -34,6 +34,8 @@ export interface JobData {
   "email.email-change-undone": { userId: string };
   /** Tells the owner about a change to two-step verification. */
   "email.two-step": { userId: string; event: TwoStepEvent };
+  /** Emails an invitation to join a hiring account to the address it is for. */
+  "email.invitation": { invitationId: string };
 }
 
 export type JobName = keyof JobData;
@@ -57,4 +59,5 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.email-changed": EMAIL,
   "email.email-change-undone": EMAIL,
   "email.two-step": EMAIL,
+  "email.invitation": EMAIL,
 };

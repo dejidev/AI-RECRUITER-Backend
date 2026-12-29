@@ -103,3 +103,29 @@ export function refreshTokenIsGenuine(token: RefreshToken, tokenSecret: Uint8Arr
 export const newLinkToken = () => randomBytes(32).toString("base64url");
 
 export const hashLinkToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/*
+ * Invitation links: `<invitation id>.<HMAC of the id>`, keyed by a server key. Nothing is
+ * stored, so the database holds no usable link, and every email for one invitation (a
+ * retried send, a resend) carries the same working link. Cancelling the invitation, or
+ * its expiry, ends it.
+ */
+
+const invitationKey = deriveKey("invitation links");
+const INVITATION_TOKEN = /^([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
+
+const invitationSignature = (invitationId: string) => createHmac("sha256", invitationKey).update(invitationId).digest();
+
+export function invitationToken(invitationId: string): string {
+  return `${invitationId}.${invitationSignature(invitationId).toString("base64url")}`;
+}
+
+/** The invitation id in a token this server made; null for anything else. */
+export function invitationIdOf(token: string): string | null {
+  const match = INVITATION_TOKEN.exec(token);
+  if (!match) return null;
+  const [, invitationId = "", sig = ""] = match;
+  const given = Buffer.from(sig, "base64url");
+  const expected = invitationSignature(invitationId);
+  return given.length === expected.length && timingSafeEqual(given, expected) ? invitationId : null;
+}

@@ -4,6 +4,7 @@ import { adminRouter } from "./admin.routes.js";
 import { authRouter } from "./auth.routes.js";
 import { docsRouter } from "./docs.routes.js";
 import { meRouter } from "./me.routes.js";
+import { invitationsRouter, teamRouter } from "./team.routes.js";
 
 /**
  * The new API. app.ts mounts this under /v1, and each feature adds its router here
@@ -15,4 +16,6 @@ v1Router.use(docsRouter);
 v1Router.use("/auth", authRouter);
 v1Router.use("/me", meRouter);
 v1Router.use("/accounts", accountsRouter);
+v1Router.use("/accounts/:accountId", teamRouter);
+v1Router.use("/invitations", invitationsRouter);
 v1Router.use("/admin", adminRouter);
