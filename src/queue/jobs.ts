@@ -27,6 +27,10 @@ export interface JobData {
   "email.change-email": { userId: string; newEmail: string };
   /** Tells the owner of an address that someone tried to change another account's email to it. */
   "email.email-taken": { userId: string };
+  /** Tells the old address that the email changed, with a link to undo it. */
+  "email.email-changed": { userId: string; oldEmail: string; newEmail: string };
+  /** Confirms to the restored address that an email change was undone. */
+  "email.email-change-undone": { userId: string };
 }
 
 export type JobName = keyof JobData;
@@ -47,4 +51,6 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.new-sign-in": EMAIL,
   "email.change-email": EMAIL,
   "email.email-taken": EMAIL,
+  "email.email-changed": EMAIL,
+  "email.email-change-undone": EMAIL,
 };

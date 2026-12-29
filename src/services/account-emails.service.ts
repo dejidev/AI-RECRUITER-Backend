@@ -2,7 +2,10 @@ import {
   accountLockedMessage,
   CHANGE_EMAIL_HOURS,
   changeEmailMessage,
+  emailChangedMessage,
+  emailChangeUndoneMessage,
   emailTakenMessage,
+  UNDO_EMAIL_CHANGE_DAYS,
   newSignInMessage,
   passwordChangedMessage,
   RESET_PASSWORD_HOURS,
@@ -121,6 +124,31 @@ export async function sendEmailTakenNotice(userId: string, jobId: string): Promi
   const { id } = await emailSender.send(
     { to: user.email, ...emailTakenMessage() },
     { idempotencyKey: `email-taken/${jobId}` },
+  );
+  return { sent: true, emailId: id };
+}
+
+/**
+ * Tells the old address that the email changed, with a link to undo it. The link is tied
+ * to the new address, so it stops working if the address changes again.
+ */
+export async function sendEmailChangedNotice(userId: string, oldEmail: string, newEmail: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  if (user.email !== newEmail) return { sent: false, reason: "the address has changed again" };
+  // A new link at each try, as for verification.
+  const token = await createEmailToken(user, "undo_email_change", UNDO_EMAIL_CHANGE_DAYS * 24, oldEmail);
+  const { id } = await emailSender.send({ to: oldEmail, ...emailChangedMessage(newEmail, token) });
+  return { sent: true, emailId: id };
+}
+
+/** Confirms to the restored address that an email change was undone. */
+export async function sendEmailChangeUndoneEmail(userId: string, jobId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  const { id } = await emailSender.send(
+    { to: user.email, ...emailChangeUndoneMessage() },
+    { idempotencyKey: `email-change-undone/${jobId}` },
   );
   return { sent: true, emailId: id };
 }

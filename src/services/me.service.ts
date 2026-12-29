@@ -78,7 +78,8 @@ export async function changeEmail(user: User, input: { password: string; newEmai
 
 /**
  * Changes the email with the link sent to the new address, which also confirms it. Everyone
- * stays signed in.
+ * stays signed in. If the old address was confirmed, it gets a notice with a link to undo
+ * the change; an unconfirmed one may be someone else's, so it gets nothing.
  */
 export async function confirmEmailChange(token: string): Promise<void> {
   const invalid = () =>
@@ -90,11 +91,43 @@ export async function confirmEmailChange(token: string): Promise<void> {
 
   const used = await useEmailToken(token, "change_email");
   if (!used?.newEmail) throw invalid();
+  const { userId, email: oldEmail } = used;
+  const newEmail = used.newEmail;
+  const before = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerifiedAt: true } });
   try {
-    await db.user.update({ where: { id: used.userId }, data: { email: used.newEmail, emailVerifiedAt: new Date() } });
+    await db.user.update({ where: { id: userId }, data: { email: newEmail, emailVerifiedAt: new Date() } });
   } catch (err) {
     // Someone signed up with the address after the link was sent.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw addressTaken();
     throw err;
   }
+  if (before.emailVerifiedAt) {
+    await queueEmail(() => sendJob("email.email-changed", { userId, oldEmail, newEmail }), "confirm-email-change");
+  }
+}
+
+/**
+ * Undoes an email change with the link sent to the old address: puts it back, counts it as
+ * confirmed, and signs out every device, as whoever made the change may be signed in.
+ */
+export async function undoEmailChange(token: string): Promise<void> {
+  const invalid = () =>
+    new HttpError(400, "This link is invalid, used or expired", { code: "INVALID_TOKEN" });
+  const link = await peekEmailToken(token, "undo_email_change");
+  if (!link?.newEmail) throw invalid();
+  if (await db.user.findUnique({ where: { email: link.newEmail }, select: { id: true } })) throw addressTaken();
+
+  const used = await useEmailToken(token, "undo_email_change");
+  if (!used?.newEmail) throw invalid();
+  const { userId } = used;
+  try {
+    await db.$transaction([
+      db.user.update({ where: { id: userId }, data: { email: used.newEmail, emailVerifiedAt: new Date() } }),
+      db.session.deleteMany({ where: { userId } }),
+    ]);
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw addressTaken();
+    throw err;
+  }
+  await queueEmail(() => sendJob("email.email-change-undone", { userId }), "undo-email-change");
 }

@@ -127,3 +127,33 @@ export function emailTakenMessage(): Message {
     footer: ["If it wasn't you, you can ignore this email. Nothing about your account has changed."],
   });
 }
+
+/** How long the old address can undo an email change. */
+export const UNDO_EMAIL_CHANGE_DAYS = 7;
+
+/** Sent to the old address after the email changes, if that address was confirmed. */
+export function emailChangedMessage(newEmail: string, undoToken: string): Message {
+  return render({
+    subject: "Your email address was changed",
+    paragraphs: [
+      "Hello,",
+      `The email address of your AI Recruiter account was just changed to ${newEmail}. Emails about the account now go there.`,
+      `If it wasn't you, undo the change. This puts this address back and signs out every device. The link works for ${UNDO_EMAIL_CHANGE_DAYS} days.`,
+    ],
+    button: { label: "Undo this change", url: frontendLink("/undo-email-change", { token: undoToken }) },
+    footer: ["If it was you, there's nothing more to do."],
+  });
+}
+
+/** Sent to the restored address after an email change is undone. */
+export function emailChangeUndoneMessage(): Message {
+  return render({
+    subject: "Your email address is back",
+    paragraphs: [
+      "Hello,",
+      "The email address change on your AI Recruiter account was undone. This address is the account's again, and every device was signed out.",
+      `Whoever changed it may know your password, so set a new one now: ${frontendLink("/forgot-password")}`,
+    ],
+    footer: ["If you didn't undo the change, reply to this email."],
+  });
+}

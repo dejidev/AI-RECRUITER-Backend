@@ -5,7 +5,13 @@ import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from ".
 import { pageBody, pageQuery } from "../lib/pagination.js";
 import { requireAuth } from "../middleware/auth.js";
 import { limit } from "../middleware/rate-limit.js";
-import { changeEmailBody, changePasswordBody, confirmEmailChangeBody, messageBody } from "../schemas/auth.schema.js";
+import {
+  changeEmailBody,
+  changePasswordBody,
+  confirmEmailChangeBody,
+  messageBody,
+  undoEmailChangeBody,
+} from "../schemas/auth.schema.js";
 import { meBody, sessionBody, sessionParams, updateMeBody } from "../schemas/me.schema.js";
 
 /**
@@ -22,6 +28,7 @@ meRouter.post("/change-password", limit(10, 15), requireAuth, me.changePassword)
 meRouter.post("/change-email", limit(10, 60), requireAuth, me.changeEmail);
 // Public: the link may be opened on another device.
 meRouter.post("/change-email/confirm", limit(30, 15), me.confirmEmailChange);
+meRouter.post("/change-email/undo", limit(30, 15), me.undoEmailChange);
 meRouter.get("/sessions", requireAuth, me.listSessions);
 meRouter.delete("/sessions/:sessionId", requireAuth, me.endSession);
 
@@ -83,7 +90,7 @@ export const mePaths: ZodOpenApiPathsObject = {
       tags: ["Me"],
       summary: "Confirm a new email address",
       description:
-        "The link in the email opens the frontend's `/confirm-email-change` page, which sends its `token` here. Changes the address, which counts as confirmed. Each link works once, for 24 hours, and only while the account still has the address it had when the link was made. No sign-in needed: the link may be opened on another device.",
+        "The link in the email opens the frontend's `/confirm-email-change` page, which sends its `token` here. Changes the address, which counts as confirmed; everyone stays signed in. If the old address was confirmed, it gets a notice with a link to undo the change for 7 days. Each link works once, for 24 hours, and only while the account still has the address it had when the link was made. No sign-in needed: the link may be opened on another device.",
       requestBody: { required: true, content: { "application/json": { schema: confirmEmailChangeBody } } },
       responses: {
         204: { description: "The email address is changed.", headers: requestIdHeaders },
@@ -92,6 +99,25 @@ export const mePaths: ZodOpenApiPathsObject = {
           "No token (`VALIDATION_FAILED`), or the link is unknown, used or expired (`INVALID_TOKEN`): ask for a new one.",
         ),
         409: errorResponse("EmailTaken", "Another account took the address after the link was sent: `CONFLICT`."),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/change-email/undo": {
+    post: {
+      tags: ["Me"],
+      summary: "Undo an email change",
+      description:
+        "The link in the notice sent to the old address opens the frontend's `/undo-email-change` page, which sends its `token` here. Puts the old address back, counts it as confirmed, and signs out every device; the owner should then set a new password with forgot-password. Each link works once, for 7 days, and only while the account still has the address it was changed to.",
+      requestBody: { required: true, content: { "application/json": { schema: undoEmailChangeBody } } },
+      responses: {
+        204: { description: "The old email address is back, and every device is signed out.", headers: requestIdHeaders },
+        400: errorResponse(
+          "UndoEmailChangeRefused",
+          "No token (`VALIDATION_FAILED`), or the link is unknown, used or expired (`INVALID_TOKEN`).",
+        ),
+        409: errorResponse("OldEmailTaken", "Another account has the old address now: `CONFLICT`."),
         429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },

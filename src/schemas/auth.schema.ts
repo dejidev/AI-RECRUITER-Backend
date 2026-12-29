@@ -94,6 +94,12 @@ export const confirmEmailChangeBody = z.strictObject({
   }),
 });
 
+export const undoEmailChangeBody = z.strictObject({
+  token: z.string().min(1, "is required").max(256, "is too long").meta({
+    description: "The `token` from the link in the email: `<FRONTEND_URL>/undo-email-change?token=...`.",
+  }),
+});
+
 export const changePasswordBody = z.strictObject({
   // No length rule beyond the maximum: the check is whether it matches.
   currentPassword: z.string().min(1, "is required").max(128, "must be 128 characters or fewer").meta({ format: "password" }),

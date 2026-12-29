@@ -5,11 +5,17 @@ import { db } from "../src/lib/db.js";
 import { emailSender, MemorySender } from "../src/lib/email.js";
 import { hashLinkToken } from "../src/lib/tokens.js";
 import { CHANGE_EMAIL_MESSAGE } from "../src/schemas/auth.schema.js";
-import { sendEmailChangeLink, sendEmailTakenNotice } from "../src/services/account-emails.service.js";
-import { call, signedInUser, startApi, TEST_PASSWORD, testEmails } from "./api.js";
+import {
+  sendEmailChangedNotice,
+  sendEmailChangeLink,
+  sendEmailChangeUndoneEmail,
+  sendEmailTakenNotice,
+} from "../src/services/account-emails.service.js";
+import { call, signedInUser, signIn, startApi, TEST_PASSWORD, testEmails } from "./api.js";
 
-// Changing the email address: asking for it, the emails, and confirming with the link sent
-// to the new address. Emails go to the memory sender (EMAIL_DRIVER=memory).
+// Changing the email address: asking for it, the emails, confirming with the link sent to
+// the new address, and undoing it from the old one. Emails go to the memory sender
+// (EMAIL_DRIVER=memory).
 
 const api = startApi();
 const emails = testEmails("change-email");
@@ -25,6 +31,10 @@ after(async () => {
 const changeEmail = (accessToken: string, body: { password: string; newEmail: string }) =>
   call(api.base, "/v1/me/change-email", { token: accessToken, body });
 const confirm = (token: string) => call(api.base, "/v1/me/change-email/confirm", { body: { token } });
+const undo = (token: string) => call(api.base, "/v1/me/change-email/undo", { body: { token } });
+const refresh = (refreshToken: string) => call(api.base, "/v1/auth/refresh", { method: "POST", refreshToken });
+const markConfirmed = (userId: string) =>
+  db.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
 const signInWith = (email: string) =>
   call(api.base, "/v1/auth/sign-in", { body: { email, password: TEST_PASSWORD } });
 
@@ -145,5 +155,87 @@ test("the link stops working if the account's address changed since, or someone 
   await db.user.update({ where: { id: user.userId }, data: { email: emails.next() } });
   const stale = await confirm(third.token);
   assert.equal(stale.status, 400);
+  assert.equal(stale.body.error.code, "INVALID_TOKEN");
+});
+
+/** Changes the user's email to a fresh address, and returns the undo link from the notice to the old one. */
+async function changedWithUndo(user: { userId: string; email: string }) {
+  const { newEmail, token } = await linkFor(user);
+  assert.equal((await confirm(token)).status, 204);
+  assert.equal((await sendEmailChangedNotice(user.userId, user.email, newEmail)).sent, true);
+  const notice = outbox.sent.filter((e) => e.to === user.email && e.subject === "Your email address was changed");
+  assert.equal(notice.length, 1);
+  const undoToken = /\/undo-email-change\?token=([\w-]+)/.exec(notice[0]?.text ?? "")?.[1];
+  assert.ok(undoToken, "the notice has the undo link");
+  return { newEmail, undoToken, notice: notice[0] };
+}
+
+test("confirming the change queues a notice to the old address only if that address was confirmed", async () => {
+  const confirmed = await signedInUser(api.base, emails);
+  await markConfirmed(confirmed.userId);
+  const first = await linkFor(confirmed);
+  assert.equal((await confirm(first.token)).status, 204);
+  assert.deepEqual(await jobsFor(confirmed.userId, "email.email-changed"), [
+    { userId: confirmed.userId, oldEmail: confirmed.email, newEmail: first.newEmail },
+  ]);
+
+  const unconfirmed = await signedInUser(api.base, emails);
+  const second = await linkFor(unconfirmed);
+  assert.equal((await confirm(second.token)).status, 204);
+  assert.deepEqual(await jobsFor(unconfirmed.userId, "email.email-changed"), [], "an unconfirmed address may be someone else's");
+});
+
+test("the undo link works for 7 days; undoing puts the old address back, confirms it and signs out every device", async () => {
+  const user = await signedInUser(api.base, emails);
+  const other = await signIn(api.base, user.email);
+  const { newEmail, undoToken, notice } = await changedWithUndo(user);
+  assert.match(notice?.text ?? "", new RegExp(newEmail), "the notice names the new address");
+
+  const row = await db.emailToken.findUniqueOrThrow({ where: { tokenHash: hashLinkToken(undoToken) } });
+  assert.equal(row.purpose, "undo_email_change");
+  assert.equal(row.email, newEmail, "the link is tied to the new address");
+  assert.equal(row.newEmail, user.email, "and puts the old one back");
+  const days = (row.expiresAt.getTime() - row.createdAt.getTime()) / 86_400_000;
+  assert.ok(Math.abs(days - 7) < 0.001, `expires in 7 days, not ${days}`);
+
+  await db.user.update({ where: { id: user.userId }, data: { emailVerifiedAt: null } });
+  assert.equal((await undo(undoToken)).status, 204);
+  assert.equal((await undo(undoToken)).status, 400, "the link works once");
+
+  for (const device of [user, other]) {
+    assert.equal((await call(api.base, "/v1/me", { token: device.accessToken })).status, 401, "every device is signed out");
+    assert.equal((await refresh(device.refreshToken)).status, 401);
+  }
+  const back = await signIn(api.base, user.email);
+  const me = await call(api.base, "/v1/me", { token: back.accessToken });
+  assert.equal(me.body.email, user.email);
+  assert.equal(me.body.emailVerified, true);
+  assert.equal((await signInWith(newEmail)).status, 401, "the new address no longer signs in");
+  assert.deepEqual(await jobsFor(user.userId, "email.email-change-undone"), [{ userId: user.userId }]);
+
+  assert.equal((await sendEmailChangeUndoneEmail(user.userId, "job-1")).sent, true);
+  const done = outbox.sent.filter((e) => e.to === user.email && e.subject === "Your email address is back");
+  assert.equal(done.length, 1);
+  assert.match(done[0]?.text ?? "", /\/forgot-password/, "it says to set a new password");
+});
+
+test("the undo link stops working if the old address now has an account, or the address changed again", async () => {
+  const user = await signedInUser(api.base, emails);
+  const first = await changedWithUndo(user);
+
+  // Someone signs up with the old address meanwhile.
+  const signUp = await call(api.base, "/v1/auth/sign-up", {
+    body: { name: "Bola Ade", email: user.email, password: TEST_PASSWORD },
+  });
+  assert.equal(signUp.status, 202);
+  const taken = await undo(first.undoToken);
+  assert.equal(taken.status, 409);
+  assert.equal(taken.body.error.code, "CONFLICT");
+
+  await db.user.delete({ where: { email: user.email } });
+  const moved = await linkFor(user);
+  assert.equal((await confirm(moved.token)).status, 204);
+  const stale = await undo(first.undoToken);
+  assert.equal(stale.status, 400, "the link was for the address the account no longer has");
   assert.equal(stale.body.error.code, "INVALID_TOKEN");
 });

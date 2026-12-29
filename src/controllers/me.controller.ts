@@ -1,6 +1,12 @@
 import type { RequestHandler } from "express";
 import { authOf } from "../middleware/auth.js";
-import { CHANGE_EMAIL_MESSAGE, changeEmailBody, changePasswordBody, confirmEmailChangeBody } from "../schemas/auth.schema.js";
+import {
+  CHANGE_EMAIL_MESSAGE,
+  changeEmailBody,
+  changePasswordBody,
+  confirmEmailChangeBody,
+  undoEmailChangeBody,
+} from "../schemas/auth.schema.js";
 import { pageQuery } from "../lib/pagination.js";
 import { meView, sessionParams, sessionView, updateMeBody } from "../schemas/me.schema.js";
 import * as meService from "../services/me.service.js";
@@ -39,5 +45,10 @@ export const changeEmail: RequestHandler = async (req, res) => {
 
 export const confirmEmailChange: RequestHandler = async (req, res) => {
   await meService.confirmEmailChange(confirmEmailChangeBody.parse(req.body).token);
+  res.status(204).end();
+};
+
+export const undoEmailChange: RequestHandler = async (req, res) => {
+  await meService.undoEmailChange(undoEmailChangeBody.parse(req.body).token);
   res.status(204).end();
 };
