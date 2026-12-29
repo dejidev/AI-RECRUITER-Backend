@@ -1,5 +1,6 @@
 import {
   accountLockedMessage,
+  newSignInMessage,
   passwordChangedMessage,
   RESET_PASSWORD_HOURS,
   resetPasswordMessage,
@@ -9,6 +10,7 @@ import {
 } from "../emails/account.js";
 import { db } from "../lib/db.js";
 import { emailSender } from "../lib/email.js";
+import { describeDevice } from "../lib/user-agent.js";
 import { createEmailToken } from "./email-tokens.service.js";
 import { LOCK_MINUTES } from "./sign-in-throttle.service.js";
 
@@ -78,5 +80,22 @@ export async function sendAccountLockedEmail(userId: string, jobId: string): Pro
     { to: user.email, ...accountLockedMessage(LOCK_MINUTES) },
     { idempotencyKey: `account-locked/${jobId}` },
   );
+  return { sent: true, emailId: id };
+}
+
+/**
+ * Tells the owner about a sign-in from a new device. If that session has ended by now, the
+ * email still goes, without the device's details.
+ */
+export async function sendNewSignInEmail(userId: string, sessionId: string, at: string, jobId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  const session = await db.session.findUnique({ where: { id: sessionId }, select: { userAgent: true, ipAddress: true } });
+  const message = newSignInMessage({
+    device: describeDevice(session?.userAgent ?? null),
+    ipAddress: session?.ipAddress ?? null,
+    at: new Date(at),
+  });
+  const { id } = await emailSender.send({ to: user.email, ...message }, { idempotencyKey: `new-sign-in/${jobId}` });
   return { sent: true, emailId: id };
 }

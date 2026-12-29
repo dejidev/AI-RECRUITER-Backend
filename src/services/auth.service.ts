@@ -5,6 +5,7 @@ import { logger } from "../lib/logger.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { sendJob, sendJobOnce } from "../lib/queue.js";
 import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
+import { recognizeDevice } from "./known-devices.service.js";
 import { checkNewPassword } from "./passwords.service.js";
 import {
   checkSignInAllowed,
@@ -160,8 +161,15 @@ export async function resendVerificationEmail(user: User): Promise<void> {
 /** A real hash of nothing anyone knows, checked when the email is unknown. */
 let dummyHash: Promise<string> | undefined;
 
-/** Checks the email and password, then starts a session on this device. */
-export async function signIn(input: { email: string; password: string }, device: Device): Promise<SignedIn> {
+/**
+ * Checks the email and password, then starts a session on this device. `deviceCookie` is
+ * the browser's device cookie, if it sent one; the answer has the value to keep.
+ */
+export async function signIn(
+  input: { email: string; password: string },
+  device: Device,
+  deviceCookie: string | null = null,
+): Promise<SignedIn & { deviceCookie: string }> {
   // Before the password is checked, so a locked account can't be guessed at.
   await checkSignInAllowed(input.email, device.ipAddress);
   const user = await db.user.findUnique({ where: { email: input.email } });
@@ -189,7 +197,14 @@ export async function signIn(input: { email: string; password: string }, device:
   if (user.kind === "staff") {
     throw new HttpError(403, "Staff accounts can't sign in yet");
   }
-  return startSession(user, device);
+  const { sessionId, ...signedIn } = await startSession(user, device);
+  const known = await recognizeDevice(user.id, deviceCookie);
+  if (known.announce) {
+    const userId = user.id;
+    const at = new Date().toISOString();
+    await queueEmail(() => sendJob("email.new-sign-in", { userId, sessionId, at }), "sign-in");
+  }
+  return { ...signedIn, deviceCookie: known.cookie };
 }
 
 /**
@@ -208,12 +223,12 @@ export async function userForSession(claims: AccessClaims): Promise<User | null>
   return session.user;
 }
 
-async function startSession(user: User, device: Device): Promise<SignedIn> {
+async function startSession(user: User, device: Device): Promise<SignedIn & { sessionId: string }> {
   const tokenSecret = newTokenSecret();
   const session = await db.session.create({
     data: { userId: user.id, tokenSecret, expiresAt: sessionExpiry(), ...device },
   });
-  return { user, ...tokensFor(user, session.id, session.generation, tokenSecret) };
+  return { user, sessionId: session.id, ...tokensFor(user, session.id, session.generation, tokenSecret) };
 }
 
 function tokensFor(user: User, sessionId: string, generation: number, tokenSecret: Uint8Array): Tokens {

@@ -26,6 +26,14 @@ export const REFRESH_COOKIE = "refresh_token";
 export const REFRESH_COOKIE_PATH = "/v1/auth/refresh";
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict", path: REFRESH_COOKIE_PATH } as const;
 
+/**
+ * The device cookie: a random value that lets sign-in recognise this browser, so a sign-in
+ * from anywhere new emails the owner. Sent only to the sign-in endpoints; kept for a year.
+ */
+export const DEVICE_COOKIE = "device_id";
+export const DEVICE_COOKIE_PATH = "/v1/auth/sign-in";
+const DEVICE_COOKIE_DAYS = 365;
+
 function setRefreshCookie(res: Response, token: string) {
   res.cookie(REFRESH_COOKIE, token, { ...cookieOptions, maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
 }
@@ -34,11 +42,11 @@ function clearRefreshCookie(res: Response) {
   res.clearCookie(REFRESH_COOKIE, cookieOptions);
 }
 
-/** The refresh cookie's value, if the request has one. */
-function refreshCookieOf(req: Request): string | undefined {
+/** A cookie's value, if the request has it. */
+function cookieOf(req: Request, cookie: string): string | undefined {
   for (const part of (req.get("cookie") ?? "").split(";")) {
     const [name, ...value] = part.trim().split("=");
-    if (name !== REFRESH_COOKIE) continue;
+    if (name !== cookie) continue;
     try {
       return decodeURIComponent(value.join("="));
     } catch {
@@ -72,13 +80,18 @@ export const signUp: RequestHandler = async (req, res) => {
 };
 
 export const signIn: RequestHandler = async (req, res) => {
-  const result = await authService.signIn(signInBody.parse(req.body), device(req));
+  const result = await authService.signIn(signInBody.parse(req.body), device(req), cookieOf(req, DEVICE_COOKIE) ?? null);
   setRefreshCookie(res, result.refreshToken);
+  res.cookie(DEVICE_COOKIE, result.deviceCookie, {
+    ...cookieOptions,
+    path: DEVICE_COOKIE_PATH,
+    maxAge: DEVICE_COOKIE_DAYS * 24 * 60 * 60 * 1000,
+  });
   res.json({ ...accessToken(result.accessToken), user: meView(result.user) });
 };
 
 export const refresh: RequestHandler = async (req, res) => {
-  const token = refreshCookieOf(req);
+  const token = cookieOf(req, REFRESH_COOKIE);
   try {
     if (!token) throw new HttpError(401, "Your session has ended. Please sign in again");
     const result = await authService.refresh(token);

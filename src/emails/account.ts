@@ -1,4 +1,4 @@
-import { frontendLink, type Message, render } from "./layout.js";
+import { formatTime, frontendLink, type Message, render } from "./layout.js";
 
 /*
  * Emails about signing up and passwords. Neither uses the person's name: whoever signed up typed it, and
@@ -48,6 +48,21 @@ export function accountLockedMessage(minutes: number): Message {
     footer: [
       "If it wasn't you: those tries failed, so nobody got in with them. If you use the same password on another site, change it there.",
     ],
+  });
+}
+
+/** Sent when the account signs in from a browser or device it hasn't used before. */
+export function newSignInMessage(signIn: { device: string; ipAddress: string | null; at: Date }): Message {
+  return render({
+    subject: "New sign-in to your account",
+    paragraphs: [
+      "Hello,",
+      "Your AI Recruiter account was just signed in to from a browser or device it hasn't used before:",
+      `${signIn.device}, IP address ${signIn.ipAddress ?? "unknown"}, on ${formatTime(signIn.at)} (West Africa Time).`,
+      "If it was you, there's nothing to do.",
+      `If it wasn't, set a new password now, which signs out every device: ${frontendLink("/forgot-password")}`,
+    ],
+    footer: ["Security emails like this one can't be turned off."],
   });
 }
 

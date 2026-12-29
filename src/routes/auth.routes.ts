@@ -40,6 +40,12 @@ const setsRefreshCookie = requestIdHeaders.extend({
   }),
 });
 
+const setsSignInCookies = requestIdHeaders.extend({
+  "Set-Cookie": z.string().meta({
+    description: `Two cookies. The refresh token: \`${auth.REFRESH_COOKIE}=<token>; Path=${auth.REFRESH_COOKIE_PATH}; HttpOnly; Secure; SameSite=Strict\`, for 30 days, sent only to the refresh endpoint. And the device cookie: \`${auth.DEVICE_COOKIE}=<random>; Path=${auth.DEVICE_COOKIE_PATH}; HttpOnly; Secure; SameSite=Strict\`, for a year, which lets sign-in recognise this browser, so a sign-in from a new one emails the owner.`,
+  }),
+});
+
 const retryAfter = requestIdHeaders.extend({
   "Retry-After": z.string().meta({
     description: "Seconds to wait before trying again.",
@@ -82,7 +88,7 @@ export const authPaths: ZodOpenApiPathsObject = {
         "Starts a session on this device. Returns an access token and the user, and sets the refresh token cookie.",
       requestBody: { required: true, ...json(signInBody) },
       responses: {
-        200: { ...jsonResponse("Signed in.", signedInBody), headers: setsRefreshCookie },
+        200: { ...jsonResponse("Signed in.", signedInBody), headers: setsSignInCookies },
         400: errorResponses.validationFailed,
         401: errorResponse(
           "InvalidCredentials",

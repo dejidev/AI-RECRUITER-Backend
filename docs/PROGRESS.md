@@ -20,7 +20,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Device list, signing out one device, signing out everywhere | Done | `GET /v1/me/sessions` (the first list endpoint, so `pageBody` joins the list helpers in `lib/pagination.ts`), `DELETE /v1/me/sessions/:sessionId` (someone else's session is a `404`) and `POST /v1/auth/sign-out-everywhere`. `lib/user-agent.ts` names the browser and system. `test/devices.test.ts`. |
-| 2. Email for a sign-in from a new device | To do | |
+| 2. Email for a sign-in from a new device | Done | `services/known-devices.service.ts` and the `KnownDevice` table (migration `add_known_devices`), keyed by account and the device cookie's hash. Job `email.new-sign-in` carries the user and session ids and the time; the email names the device, IP address and time in West Africa Time, and still goes if that session has ended. `test/new-device.test.ts`. |
 | 3. Change email: the link to the new address, and confirming it | To do | |
 | 4. Undo an email change from the old address | To do | |
 | 5. Notification settings | To do | |
@@ -29,7 +29,7 @@ Decisions for this milestone:
 ## Notes for later
 
 - **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
-- **Expired sessions stay in the table** until their refresh token comes back, and `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count. Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
+- **Expired sessions stay in the table** until their refresh token comes back, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
 - **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
 - **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
 - **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).

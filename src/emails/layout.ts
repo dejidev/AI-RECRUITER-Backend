@@ -39,6 +39,11 @@ export function frontendLink(path: string, params: Record<string, string> = {}):
 
 const P = "margin:0 0 16px;line-height:1.5";
 
+/** A time as people in Nigeria read it, in West Africa Time: "29 December 2026 at 07:15". */
+export function formatTime(at: Date): string {
+  return new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: "Africa/Lagos" }).format(at);
+}
+
 export function render({ subject, paragraphs, button, footer }: Content): Message {
   const text = [
     ...paragraphs,

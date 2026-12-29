@@ -18,6 +18,8 @@ export interface JobData {
   "email.password-changed": { userId: string; how: "reset" | "change" };
   /** Tells an account's owner that wrong passwords locked its sign-in. */
   "email.account-locked": { userId: string };
+  /** Tells an account's owner about a sign-in from a new device. `at` is when, as an ISO time. */
+  "email.new-sign-in": { userId: string; sessionId: string; at: string };
 }
 
 export type JobName = keyof JobData;
@@ -35,4 +37,5 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.password-reset": EMAIL,
   "email.password-changed": EMAIL,
   "email.account-locked": EMAIL,
+  "email.new-sign-in": EMAIL,
 };
