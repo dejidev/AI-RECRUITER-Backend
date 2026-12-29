@@ -21,17 +21,20 @@ export interface AuditEntry {
  *   await db.$transaction([db.user.update(...), audit({ actorId, action, ... })]);
  */
 export function audit(entry: AuditEntry) {
-  return db.auditLog.create({
-    data: {
-      actorId: entry.actorId,
-      action: entry.action,
-      targetType: entry.target?.type ?? null,
-      targetId: entry.target?.id ?? null,
-      reason: entry.reason ?? null,
-      ipAddress: entry.ipAddress ?? null,
-      ...(entry.details && { details: entry.details }),
-    },
-  });
+  return db.auditLog.create({ data: auditData(entry) });
+}
+
+/** The row for an entry, for writing it inside an interactive transaction (tx.auditLog.create). */
+export function auditData(entry: AuditEntry) {
+  return {
+    actorId: entry.actorId,
+    action: entry.action,
+    targetType: entry.target?.type ?? null,
+    targetId: entry.target?.id ?? null,
+    reason: entry.reason ?? null,
+    ipAddress: entry.ipAddress ?? null,
+    ...(entry.details && { details: entry.details }),
+  };
 }
 
 /**
