@@ -28,7 +28,7 @@ Everything new has a free tier big enough for development and the first users.
 | Email | Resend, through its HTTP API (`fetch`, no package) | Free tier and a simple API. Sent by the worker; `EMAIL_DRIVER` picks `resend`, `log` (local work) or `memory` (tests). A notification layer, so SMS can be added later, comes with in-app notifications. |
 | Payments | Paystack subscriptions and webhooks | Naira billing; also covers Ghana, Kenya and South Africa. |
 | CAPTCHA | Cloudflare Turnstile | Free, and less annoying than image puzzles. |
-| Two-step verification | `otplib` (authenticator app codes) | Required for staff. |
+| Two-step verification | Authenticator app codes (TOTP, RFC 6238) with Node's `crypto`, no package | Required for staff. The standard is short enough to write and test against its published examples. |
 | API docs | OpenAPI generated from the Zod schemas | Docs never drift from the code; the frontend can generate its client from them. |
 | Logs and errors | `pino` logs and Sentry (`@sentry/node`) | Structured logs, and alerts when something breaks. Sentry is off unless `SENTRY_DSN` is set, and is told to collect no personal data. |
 | Hosting | Render: one web service and one background worker | Simple, and the old backend already ran there. Railway or Fly.io are alternatives. |

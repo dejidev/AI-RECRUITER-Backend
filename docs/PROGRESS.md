@@ -2,11 +2,49 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 11, account changes
+## Current: milestone 12, two-step verification
 
-Branch: `milestone-11-account-changes`, from `master`.
+Branch: `milestone-12-two-step`, from `master`.
 
-**Done when:** each change sends the right security email in tests.
+**Done when:** signing in with an authenticator code and with a recovery code are tested.
+
+Decisions for this milestone:
+
+- **Authenticator app codes (TOTP), written with Node's `crypto`** instead of the `otplib` package the plan named: the standard (RFC 6238) is about 40 lines, and the project adds no packages it can do without. Codes are the usual 6 digits every 30 seconds; one step either side is accepted for a slow phone clock, and a code that worked once never works again.
+- **The secret is encrypted** with AES-256-GCM under a new required setting, `ENCRYPTION_KEY` (32 random bytes, base64), not a key derived from `JWT_SECRET`: changing `JWT_SECRET` signs everyone out, which is fine, but it mustn't also break every authenticator. Each value is tied to its user, so one copied to another row won't decrypt.
+- **Turning it on needs the password and a code from the app.** Without the password, someone holding a stolen session could turn it on with their own phone and lock the owner out. Setup returns the secret and the `otpauth://` link for the QR code, which the frontend draws. Turning it on returns 10 recovery codes, once.
+- **Recovery codes** are 10 characters each (shown as `xxxxx-xxxxx`), work once, and are stored as HMACs under a key derived from `ENCRYPTION_KEY`, so a copy of the database alone can't be used to guess them. Making new ones needs a code and replaces all the old ones.
+- **Sign-in with two-step on** answers the right password with a challenge instead of tokens: a single-use token that lasts 5 minutes and allows 5 wrong codes. `POST /v1/auth/sign-in/two-step` finishes with a code or a recovery code. Wrong codes also count as failed sign-ins for the email, so the lockout stops anyone trying codes across many challenges. The device cookie and the new-device email come after the second step.
+- **Turning it off needs the password and a code** (or a recovery code, for someone who lost the phone). Staff can't turn it off (milestone 13 makes it required for them).
+- **Security emails** go when two-step is turned on or off, when new recovery codes are made, and when a recovery code is used to sign in (saying how many are left).
+- `GET /v1/me` gains `twoStepEnabled`; `GET /v1/me/two-step` shows whether it's on, since when, and how many recovery codes are left.
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Authenticator codes and encryption | To do | |
+| 2. Setting up and turning on two-step, with recovery codes | To do | |
+| 3. Sign-in with an authenticator code | To do | |
+| 4. Recovery codes: signing in with one, making new ones; turning two-step off | To do | |
+| 5. Docs, and the "done when" tests | To do | |
+
+## Notes for later
+
+- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
+- **Expired sessions stay in the table** until their refresh token comes back, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
+- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
+- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
+- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
+- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
+- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
+- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
+- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
+- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
+
+## Completed milestones
+
+### Milestone 11, account changes
+
+Merged into `master` on 29 December 2026 after CI passed on the branch with all 168 tests. The "done when" test held: each account change sends the right security email in tests (table below).
 
 Decisions for this milestone:
 
@@ -38,21 +76,6 @@ Each account change, the security email it sends, and the tests that check it:
 | A sign-in lock | To the owner (milestone 10) | `test/sign-in-throttle.test.ts` |
 | Signing out a device, or everywhere | None: it's done from a signed-in device, and signs nobody in | `test/devices.test.ts` |
 | Notification settings | None: they don't touch security | `test/notification-settings.test.ts` |
-
-## Notes for later
-
-- **Before sending real email:** create a Resend account, verify a domain there (Resend's free test sender only delivers to the account owner's address), and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY` for the worker.
-- **Expired sessions stay in the table** until their refresh token comes back, `SignInThrottle` rows stay after 15 minutes without a failure, when they no longer count, and `KnownDevice` rows stay forever (delete those unseen for over a year, when their cookie has expired). Add a daily clean-up job for both (with the file clean-up), once the worker has scheduled jobs.
-- **Sign-in limits are per IP address**, and many people on Nigerian mobile networks share one. Milestone 10 added per-email counts and gave IP addresses a higher limit (20 free failures, a lock at 50), but one busy network address could still be locked. Watch for it after launch.
-- **Set `TRUST_PROXY` on the host.** Behind Render's proxy, every request would otherwise seem to come from the proxy, so the per-IP sign-in count would lock everyone at once.
-- **Production file storage before launch:** create the `documents` bucket on the `production` branch, pull its keys into the host's settings, and run `npm run check:storage` there. Check Neon Object Storage's free allowance and prices first (neon.com was unreachable when it was chosen).
-- **Protect the `production` Neon branch before launch.** CI's API key can change or delete anything in the project, `production` included. Protected branches need a paid Neon plan; the other option is a separate Neon project for CI.
-- **Old commits overwrite `.env.test`.** Before commit `bea43c7`, `.env.test` was tracked with throwaway values. Checking out an older commit (or an old branch) replaces your local `.env.test` without warning, and coming back deletes it, because git treats ignored files as safe to overwrite. This happened once while merging milestones 1 and 2. Recreate it with the `neon cs` commands in `.env.test.example`.
-- **Remove the `overrides`** in `package.json` when Prisma is upgraded to a version that no longer pins the vulnerable `effect` and `mysql2` versions. Prisma 8 is a separate decision: on 23 December 2026 its newest build on npm's `latest` tag was still a release candidate.
-- **The 10-second refresh grace may be short for slow mobile networks.** A refresh that arrives with the previous token more than 10 seconds after the token changed counts as a copied token and signs out every device (`REFRESH_GRACE_MS` in `services/auth.service.ts`). A request delayed that long on a bad connection would do the same. On 28 December 2026, `test/sessions.test.ts` failed this way twice locally, with each database round trip from here taking several seconds. Decide whether to lengthen it (to 30 or 60 seconds, as some providers allow) before launch.
-- **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
-
-## Completed milestones
 
 ### Milestone 10, passwords
 
