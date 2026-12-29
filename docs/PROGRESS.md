@@ -24,7 +24,20 @@ Decisions for this milestone:
 | 3. Change email: the link to the new address, and confirming it | Done | `POST /v1/me/change-email` (password and new address; at most one email a minute per account, and one notice an hour to an address that has an account) and `POST /v1/me/change-email/confirm` (public, as the link may be opened on another device). Migration `add_email_change`. Jobs `email.change-email` and `email.email-taken`. Confirming checks the new address is still free before using the link, so a `409` there leaves the user's other links working. `test/change-email.test.ts`. |
 | 4. Undo an email change from the old address | Done | Confirming a change queues `email.email-changed` when the old address was confirmed; the worker makes the undo link (tied to the new address, so it dies if the address changes again) and emails it there. `POST /v1/me/change-email/undo` (public) puts the old address back, confirms it, signs out every device and queues `email.email-change-undone`, which tells the owner to set a new password. Like confirming, it checks the address is free before using the link. Tests in `test/change-email.test.ts`. |
 | 5. Notification settings | Done | `GET` and `PATCH /v1/me/notification-settings` (`PATCH`, as only the topics sent change, like `PATCH /v1/me`). `services/notification-settings.service.ts` and the `NotificationSettings` table (migration `add_notification_settings`). The service's copy of the defaults is checked against the table's in `test/notification-settings.test.ts`. |
-| 6. Docs, and each change matched to its security email test | To do | |
+| 6. Docs, and each change matched to its security email test | Done | The plan's "Account security rules" say what was built (table below). Migrations applied to `dev`. |
+
+Each account change, the security email it sends, and the tests that check it:
+
+| Change | Security email | Tests |
+| --- | --- | --- |
+| Sign-in from a new device | To the owner, naming the device, IP address and time | `test/new-device.test.ts` (the first device and a known browser send nothing, a new one is announced, a malformed or another account's cookie counts as new, the email's content) |
+| Asking to change the email | A link to the new address, or a notice to its owner if it has an account (the same answer either way) | `test/change-email.test.ts` (password needed, one link a minute, the notice instead of a link, the 24-hour link) |
+| Confirming the change | A notice with a 7-day undo link to the old address, only if it was confirmed | `test/change-email.test.ts` |
+| Undoing the change | A confirmation to the restored address, saying to set a new password | `test/change-email.test.ts` (every device signed out, the address confirmed, a taken or moved address refused) |
+| Changing or resetting the password | A confirmation (milestone 10) | `test/change-password.test.ts`, `test/reset-password.test.ts` |
+| A sign-in lock | To the owner (milestone 10) | `test/sign-in-throttle.test.ts` |
+| Signing out a device, or everywhere | None: it's done from a signed-in device, and signs nobody in | `test/devices.test.ts` |
+| Notification settings | None: they don't touch security | `test/notification-settings.test.ts` |
 
 ## Notes for later
 

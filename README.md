@@ -30,7 +30,7 @@ The build is split into 40 small milestones in 11 phases. Each milestone is one 
 | Phase | Milestones | Status |
 | --- | --- | --- |
 | 1. Foundations: structure, `/v1` API, docs, CI, file storage, job queue | 1–7 | Done |
-| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | In progress: milestones 8 and 9 done, 10 next |
+| 2. Identity: accounts, passwords, email changes, two-step verification, staff | 8–13 | In progress: milestones 8 to 11 done, 12 next |
 | 3. Hiring accounts: companies, agencies, individuals, teams | 14–16 | Planned |
 | 4. Jobs: posting, stages, lifecycle, public search | 17–20 | Planned |
 | 5. Job seekers: profiles, resumes, applying | 21–22 | Planned |
@@ -173,8 +173,9 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 
 - **New endpoints live under `/v1`.** A path that doesn't exist answers 404 in the standard error format. `GET /health` stays at the root for the host's checks.
 - **Signing in.** `POST /v1/auth/sign-in` returns an access token, sent as `Authorization: Bearer <token>` and valid for 15 minutes, and sets a refresh token cookie. `POST /v1/auth/refresh` swaps that cookie for a new access token (and a new cookie). The frontend calls the API with `credentials: "include"` so browsers keep and send the cookie. Each refresh token works once: an old one used again ends every session of that user.
-- **Email links open frontend pages:** `/verify-email?token=...` (from sign-up), `/reset-password?token=...` (from forgot-password), `/sign-in` and `/forgot-password`. The page sends the token to the API (`POST /v1/auth/verify-email` or `POST /v1/auth/reset-password`); opening a link changes nothing by itself, so email scanners that open links can't use them up.
+- **Email links open frontend pages:** `/verify-email?token=...` (from sign-up), `/reset-password?token=...` (from forgot-password), `/confirm-email-change?token=...` (sent to a new address), `/undo-email-change?token=...` (sent to the old one), `/sign-in` and `/forgot-password`. The page sends the token to the matching endpoint (`POST /v1/auth/verify-email`, `/v1/auth/reset-password`, `/v1/me/change-email/confirm` or `/v1/me/change-email/undo`); opening a link changes nothing by itself, so email scanners that open links can't use them up.
 - **Forms open to anyone need a CAPTCHA.** Sign-up and forgot-password take the Turnstile widget's token as `captchaToken`. A refused one is `CAPTCHA_FAILED`: reset the widget so the person can try again.
+- **Sign-in also sets a `device_id` cookie**, sent only to sign-in, so a sign-in from a browser the account hasn't used emails the owner. The frontend needs nothing extra for it.
 - **Repeated wrong passwords slow sign-in down**, then pause it for 15 minutes: the answer is `429` with a `Retry-After` header in seconds. "Forgot password" works during a pause and ends it.
 - **The API docs are generated from the code**, from the same Zod schemas that check requests, so they can't drift from it. Browse them at `/v1/docs/`; the OpenAPI document itself is at `/v1/openapi.json`, for generating a typed client in the frontend.
 - **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.
