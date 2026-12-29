@@ -40,6 +40,10 @@ export interface JobData {
   "email.ownership-transferred": { accountId: string; previousOwnerId: string; newOwnerId: string; to: "previous" | "new" };
   /** Emails a domain verification code to the address at the account's domain. */
   "email.domain-code": { verificationId: string };
+  /** Tells the owner and admins about a join request, or that someone joined by their email's domain. */
+  "email.join-request": { joinRequestId: string };
+  /** Tells the person who asked how their join request was answered. */
+  "email.join-request-answered": { joinRequestId: string };
 }
 
 export type JobName = keyof JobData;
@@ -66,4 +70,6 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.invitation": EMAIL,
   "email.ownership-transferred": EMAIL,
   "email.domain-code": EMAIL,
+  "email.join-request": EMAIL,
+  "email.join-request-answered": EMAIL,
 };

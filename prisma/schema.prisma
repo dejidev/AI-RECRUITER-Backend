@@ -72,6 +72,8 @@ model User {
   signInChallenges     SignInChallenge[]
   staffProfile         StaffProfile?
   memberships          Membership[]
+  joinRequests         JoinRequest[]         @relation("JoinRequester")
+  joinRequestsAnswered JoinRequest[]         @relation("JoinRequestAnswerer")
   domainVerifications  DomainVerification[]
 }
 
@@ -358,6 +360,7 @@ model HiringAccount {
   members             Membership[]
   invitations         Invitation[]
   domainVerifications DomainVerification[]
+  joinRequests        JoinRequest[]
 
   @@index([domain])
 }
@@ -458,4 +461,37 @@ model DomainVerification {
 
   @@index([accountId, createdAt])
   @@index([requestedById])
+}
+
+/// `cancelled`: withdrawn, or the person joined another way (an invitation, or automatically).
+enum JoinRequestStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+/// Someone asking to join a company or agency (src/services/join-requests.service.ts). At most
+/// one pending per person and account (a partial unique index in the migration).
+model JoinRequest {
+  id           String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId    String            @db.Uuid
+  account      HiringAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId       String            @db.Uuid
+  user         User              @relation("JoinRequester", fields: [userId], references: [id], onDelete: Cascade)
+  /// Up to 500 characters, for the owner and admins.
+  message      String?
+  status       JoinRequestStatus @default(pending)
+  /// The role given, once approved: never owner.
+  role         AccountRole?
+  /// Who approved or rejected it. Null when approved automatically (a confirmed email at a
+  /// verified account's domain), withdrawn, or if that user was deleted.
+  answeredById String?           @db.Uuid
+  answeredBy   User?             @relation("JoinRequestAnswerer", fields: [answeredById], references: [id], onDelete: SetNull)
+  answeredAt   DateTime?         @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([accountId, status])
+  @@index([userId, status])
+  @@index([answeredById])
 }

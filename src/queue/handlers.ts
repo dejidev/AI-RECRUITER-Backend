@@ -14,6 +14,7 @@ import {
 } from "../services/account-emails.service.js";
 import { sendInvitationEmail } from "../services/invitations.service.js";
 import { sendOwnershipTransferredEmail } from "../services/members.service.js";
+import { sendJoinRequestAnsweredEmail, sendJoinRequestEmail } from "../services/join-requests.service.js";
 import { sendDomainCodeEmail } from "../services/verification.service.js";
 import type { JobData, JobName } from "./jobs.js";
 
@@ -43,4 +44,6 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "email.invitation": (job) => sendInvitationEmail(job.data.invitationId, job.id),
   "email.ownership-transferred": (job) => sendOwnershipTransferredEmail(job.data, job.id),
   "email.domain-code": (job) => sendDomainCodeEmail(job.data.verificationId, job.id),
+  "email.join-request": (job) => sendJoinRequestEmail(job.data.joinRequestId, job.id),
+  "email.join-request-answered": (job) => sendJoinRequestAnsweredEmail(job.data.joinRequestId, job.id),
 };

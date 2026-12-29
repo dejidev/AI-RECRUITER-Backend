@@ -21,8 +21,8 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Domain verification | Done | `POST /v1/accounts/{id}/domain-verification` and `…/confirm`, for the owner and admins. A `DomainVerification` row per code (attempts, expiry); accounts get `verifiedAt`. Tests: `test/domain-verification.test.ts`. |
-| 2. Join requests: ask, review, approve, reject | Planned | |
-| 3. Automatic approval for a matching work email | Planned | |
+| 2. Join requests: ask, review, approve, reject | Done | `POST`, `GET …/join-requests`; `POST …/{id}/approve`, `/reject` (new permission `join-requests.review`: owner and admins). Asking needs a confirmed email. The person sees and withdraws their own at `/v1/join-requests`. Accepting an invitation, or joining, closes the person's pending request and invitations to that account. Tests: `test/join-requests.test.ts`. |
+| 3. Automatic approval for a matching work email | Done | In `askToJoin`: approved as a team member at once, and the owner and admins are told who joined and why. A request made before the account was verified is replaced. Same test file. |
 | 4. Agency clients | Planned | |
 | 5. The pipeline template | Planned | |
 | 6. Docs, and the "done when" test | Planned | |

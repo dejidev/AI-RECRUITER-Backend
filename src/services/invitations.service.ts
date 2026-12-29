@@ -255,6 +255,11 @@ export async function acceptInvitation(user: User, token: string) {
       // Only while still pending: two accepts at once, or a cancel in between, fail here (P2025).
       db.invitation.update({ where: { id: row.id, status: "pending" }, data: { status: "accepted", answeredAt: now } }),
       db.membership.create({ data: { accountId: row.accountId, userId: user.id, role: row.role, leadId: row.leadId } }),
+      // They're in now, so a request to join is answered.
+      db.joinRequest.updateMany({
+        where: { accountId: row.accountId, userId: user.id, status: "pending" },
+        data: { status: "cancelled", answeredAt: now },
+      }),
       ...(user.emailVerifiedAt ? [] : [db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: now } })]),
     ]);
   } catch (err) {

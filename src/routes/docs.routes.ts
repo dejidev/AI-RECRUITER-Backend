@@ -9,6 +9,7 @@ import { accountsPaths } from "./accounts.routes.js";
 import { adminPaths } from "./admin.routes.js";
 import { authPaths } from "./auth.routes.js";
 import { mePaths } from "./me.routes.js";
+import { joinRequestPaths } from "./join-requests.routes.js";
 import { teamPaths } from "./team.routes.js";
 
 const description = `Backend for AI Recruiter.
@@ -56,9 +57,10 @@ export const openApiDocument = createDocument({
     { name: "Auth", description: "Signing up, in and out." },
     { name: "Me", description: "The signed-in user's own account." },
     { name: "Hiring accounts", description: "Companies, agencies and individuals that hire, and their members." },
+    { name: "Join requests", description: "Asking to join a company or agency, and answering." },
     { name: "Admin", description: "Tools for platform staff. Each needs a staff permission." },
   ],
-  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...adminPaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...adminPaths },
   components: {
     securitySchemes: {
       bearerAuth: {
