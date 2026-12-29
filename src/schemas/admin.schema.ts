@@ -18,6 +18,18 @@ export const staffMeBody = z
   })
   .meta({ id: "StaffMe" });
 
+export const userParams = z.object({ userId: id });
+
+/** For staff actions that change someone's account: why, for the audit log. */
+export const reasonBody = z.strictObject({
+  reason: z
+    .string()
+    .trim()
+    .min(1, "is required")
+    .max(1000, "must be 1000 characters or fewer")
+    .meta({ description: "Why, for the audit log: such as how the user's identity was checked, and the support ticket." }),
+});
+
 export const permissionsBody = z.strictObject({
   permissions: z.array(z.strictObject({ name: permissionName, description: z.string() })),
 });

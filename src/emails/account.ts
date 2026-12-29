@@ -159,7 +159,7 @@ export function emailChangeUndoneMessage(): Message {
 }
 
 /** Something changed about two-step verification. */
-export type TwoStepEvent = "on" | "off" | "new-recovery-codes" | "recovery-code-used";
+export type TwoStepEvent = "on" | "off" | "reset" | "new-recovery-codes" | "recovery-code-used";
 
 /** Sent for each change to two-step verification, so the owner hears of one they didn't make. */
 export function twoStepMessage(event: TwoStepEvent, recoveryCodesLeft: number): Message {
@@ -183,6 +183,16 @@ export function twoStepMessage(event: TwoStepEvent, recoveryCodesLeft: number): 
           "Two-step verification was just turned off for your AI Recruiter account. Signing in now needs only the password.",
         ],
         footer: [`If it wasn't you, set a new password now: ${frontendLink("/forgot-password")}`],
+      });
+    case "reset":
+      return render({
+        subject: "Our support team turned off two-step verification",
+        paragraphs: [
+          "Hello,",
+          "Our support team turned off two-step verification for your AI Recruiter account, after checking it was you who asked. Signing in now needs only the password, and every device was signed out.",
+          "Once you're signed in, turn it back on under two-step verification in your account settings.",
+        ],
+        footer: [`If you didn't ask for this, set a new password now and reply to this email: ${frontendLink("/forgot-password")}`],
       });
     case "new-recovery-codes":
       return render({

@@ -231,6 +231,30 @@ model StaffProfile {
   @@index([roleId])
 }
 
+/// One staff action, or another change worth a record, written in the same transaction as
+/// the change (src/services/audit.service.ts). The database refuses to change or delete rows.
+model AuditLog {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Who acted: a staff user, or null for a script. Not a foreign key, so the record
+  /// outlives the account.
+  actorId    String?  @db.Uuid
+  /// What was done, from AUDIT_ACTIONS in src/services/audit.service.ts.
+  action     String
+  /// What it was done to, such as "user" and the user's id.
+  targetType String?
+  targetId   String?  @db.Uuid
+  /// Why, in the staff member's words.
+  reason     String?
+  /// Anything else worth keeping, such as what changed.
+  details    Json?
+  ipAddress  String?  @db.Inet
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([actorId, id])
+  @@index([targetType, targetId, id])
+  @@index([action, id])
+}
+
 // ---------------------------------------------------------------------------
 // Files (milestone 6). The bytes live in object storage (src/lib/storage.ts);
 // a Document row records one stored file. Create and delete them only through
