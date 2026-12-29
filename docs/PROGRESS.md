@@ -24,7 +24,17 @@ Decisions for this milestone:
 | 3. Forgot and reset password, with the confirmation email | Done | `POST /v1/auth/forgot-password` (CAPTCHA, same answer for any address, the email queued without waiting so both take as long, one a minute per account) and `POST /v1/auth/reset-password`. Migration `add_password_reset_tokens` adds the `reset_password` token purpose. Jobs `email.password-reset` and `email.password-changed`. `test/reset-password.test.ts`, and end to end through the worker in `test/worker.test.ts`. Clearing the sign-in lock comes with task 5. |
 | 4. Change password | Done | `POST /v1/me/change-password` with `currentPassword` and `newPassword`, limited to 10 tries in 15 minutes per IP address so a stolen access token can't be used to guess the password. This device stays signed in, the others are signed out, and `email.password-changed` is queued. `test/change-password.test.ts`. |
 | 5. Sign-in lockout: growing waits, a 15-minute lock, the owner emailed | Done | `services/sign-in-throttle.service.ts` and the `SignInThrottle` table (migration `add_sign_in_throttle`). Each failure is counted in one statement, so failures at the same moment all count, using the app's clock rather than the database's. Refusals are `429` with `Retry-After`; job `email.account-locked`, once per lock. The per-IP count follows `RATE_LIMIT` like the other per-IP limits, so tests, all from one address, don't lock each other out; `test/sign-in-throttle.test.ts` turns it on and gives each test its own address. |
-| 6. Docs, and each password rule matched to its test | To do | |
+| 6. Docs, and each password rule matched to its test | Done | The plan's "Account security rules" now say exactly what was built, with a CAPTCHA row; README covers the CAPTCHA setting, the reset link and the lockout. Migrations applied to the `dev` branch. |
+
+Each password rule in "Account security rules" and the tests that check it:
+
+| Rule | Tests |
+| --- | --- |
+| Passwords | `test/passwords.test.ts` (breached passwords, the email's name, Have I Been Pwned down), `test/reset-password.test.ts` and `test/change-password.test.ts` (the same rules at reset and change) |
+| Forgot password | `test/reset-password.test.ts` (same answer, one email a minute, the 1-hour single-use link, a refused password keeps the link, every session ends, the address is confirmed), `test/captcha.test.ts` (CAPTCHA), `test/worker.test.ts` (end to end), `test/sign-in-throttle.test.ts` (ends a lock) |
+| Change password | `test/change-password.test.ts` (current password needed, a `400` not a `401`, must differ, other devices signed out, confirmation queued) |
+| Failed sign-ins | `test/sign-in-throttle.test.ts` (5 free, growing waits, a 15-minute lock with the owner emailed, unknown emails alike, IP limits, counts starting again) |
+| CAPTCHA | `test/captcha.test.ts` (sign-up and forgot-password, fails closed, required setting) |
 
 ## Notes for later
 

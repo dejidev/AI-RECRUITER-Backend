@@ -55,7 +55,9 @@ Already done: the database on Neon Postgres (pooled connection for the app, dire
 | Job queue | [pg-boss](https://github.com/timgit/pg-boss) on the same Postgres, run by a separate worker process |
 | Error alerts | Sentry (`@sentry/node`), off unless `SENTRY_DSN` is set; no personal data is sent |
 | Email | [Resend](https://resend.com), through its HTTP API, sent by the worker |
-| Chosen, not built yet | Claude API (AI screening), Paystack (payments), Cloudflare Turnstile (CAPTCHA), Render (hosting) |
+| CAPTCHA | [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) on sign-up and forgot-password, checked with `fetch` |
+| Breached passwords | [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords)'s range API, which only receives the first 5 characters of a hash |
+| Chosen, not built yet | Claude API (AI screening), Paystack (payments), Render (hosting) |
 
 These were confirmed on 22 December 2026; see "Confirmed decisions" in the technical plan.
 
@@ -83,6 +85,7 @@ Then fill in `.env`:
 - **`JWT_SECRET`:** at least 32 random characters. The example file shows a command that generates one. Sign-in tokens are made with it, so changing it signs everybody out.
 - **Logs:** the example file sets `LOG_FORMAT=pretty`, which prints short, readable lines. Leave it out on the server, where JSON lines are easier to search.
 - **Files:** `STORAGE_DRIVER=memory` works with no account, but uploads are lost when the server stops. To use the `dev` branch's `documents` bucket, run `neon env pull --branch dev -s object-storage --file <a file outside the repo>`, copy the four `AWS_*` lines into `.env`, set `STORAGE_DRIVER=s3` and `STORAGE_BUCKET=documents`, then run `npm run check:storage`. Those keys work only for `dev`.
+- **CAPTCHA:** `CAPTCHA_DRIVER=off` lets sign-up and forgot-password through without one, for local work. To check it for real, make a widget in the Cloudflare dashboard (Turnstile), set `CAPTCHA_DRIVER=turnstile` and `TURNSTILE_SECRET_KEY`, and give the frontend the widget's site key. `.env.example` lists Cloudflare's test keys.
 - **Email:** `EMAIL_DRIVER=log` needs no account: the worker (`npm run dev:worker`) writes each email to its log instead of sending it, so you can open the links yourself. To really send, create a [Resend](https://resend.com) account, verify a domain there, and set `EMAIL_DRIVER=resend`, `EMAIL_FROM` and `RESEND_API_KEY`.
 
 Never commit `.env`. It's already in `.gitignore`.
@@ -170,7 +173,9 @@ The other features in the plan (accounts, seekers, pipeline, ai, interviews, bil
 
 - **New endpoints live under `/v1`.** A path that doesn't exist answers 404 in the standard error format. `GET /health` stays at the root for the host's checks.
 - **Signing in.** `POST /v1/auth/sign-in` returns an access token, sent as `Authorization: Bearer <token>` and valid for 15 minutes, and sets a refresh token cookie. `POST /v1/auth/refresh` swaps that cookie for a new access token (and a new cookie). The frontend calls the API with `credentials: "include"` so browsers keep and send the cookie. Each refresh token works once: an old one used again ends every session of that user.
-- **Email links open frontend pages:** `/verify-email?token=...` (from sign-up), `/sign-in` and `/forgot-password`. The page sends the token to the API (`POST /v1/auth/verify-email`); opening a link changes nothing by itself, so email scanners that open links can't use them up.
+- **Email links open frontend pages:** `/verify-email?token=...` (from sign-up), `/reset-password?token=...` (from forgot-password), `/sign-in` and `/forgot-password`. The page sends the token to the API (`POST /v1/auth/verify-email` or `POST /v1/auth/reset-password`); opening a link changes nothing by itself, so email scanners that open links can't use them up.
+- **Forms open to anyone need a CAPTCHA.** Sign-up and forgot-password take the Turnstile widget's token as `captchaToken`. A refused one is `CAPTCHA_FAILED`: reset the widget so the person can try again.
+- **Repeated wrong passwords slow sign-in down**, then pause it for 15 minutes: the answer is `429` with a `Retry-After` header in seconds. "Forgot password" works during a pause and ends it.
 - **The API docs are generated from the code**, from the same Zod schemas that check requests, so they can't drift from it. Browse them at `/v1/docs/`; the OpenAPI document itself is at `/v1/openapi.json`, for generating a typed client in the frontend.
 - **Every response has an `X-Request-Id` header.** The same id appears on the request's log line, so one request can be traced from a bug report to the logs.
 - **Ids are UUIDv7s**, such as `0193f8c4-7a1e-7c3b-9d2e-4f5a6b7c8d9e`. They sort by creation time and are safe to show in URLs. Anything else in an id's place is refused with `VALIDATION_FAILED`.
