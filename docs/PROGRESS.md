@@ -2,39 +2,29 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 10, passwords
+## Current: milestone 11, account changes
 
-Branch: `milestone-10-passwords`, from `master`.
+Branch: `milestone-11-account-changes`, from `master`.
 
-**Done when:** every password rule in "Account security rules" has a passing test.
+**Done when:** each change sends the right security email in tests.
 
 Decisions for this milestone:
 
-- **Breached passwords are refused** with Have I Been Pwned's range API, as planned: it only ever receives the first 5 characters of the password's SHA-1 hash, and the answer is padded so its size gives nothing away. If it can't be reached within 3 seconds, the password is allowed and the miss is logged: an outage elsewhere shouldn't stop people signing up. `BREACH_CHECK=off` turns it off for tests.
-- **A password can't contain the email's name** (the part before `@`, when it is 4 characters or more), a common choice that breach lists miss.
-- **CAPTCHA with Cloudflare Turnstile on sign-up and forgot-password**, as planned. `CAPTCHA_DRIVER` is `turnstile` or `off` and is required, like the storage and email settings, so production can't quietly run without it. Turnstile is called with `fetch`; nothing to install. If it can't be reached, the request is refused: the CAPTCHA is there to stop abuse.
-- **Sign-in lockout counts failures per email address and per IP address**, in a new `SignInThrottle` table. An email gets 5 free tries, then a growing wait between tries (1, 2, 4, 8 seconds...), then a 15-minute lock at 10, and its owner is emailed. An IP address gets more (20, and a lock at 50), because many people share one mobile network address. Unknown emails are counted the same way, so a lock can't reveal which emails have accounts. Counts start again after 15 minutes without a failure; signing in, or resetting the password, clears the email's count.
-- **Resetting a password** ends every session, confirms the email address (the link proves the person reads that mailbox), clears the email's sign-in lock and sends a confirmation email. A reset link lasts 1 hour. A password that breaks a rule doesn't use up the link.
-- **Changing a password** needs the current one, ends every other session and sends a confirmation email. A wrong current password is a `400` on that field, not a `401`, so the app doesn't take it for an ended session.
+- **The device list** (`GET /v1/me/sessions`) shows each signed-in session: a short description such as "Chrome on Windows" (worked out from the browser's user agent, without a package), the IP address, when it signed in and when it was last used, and which one is this device. Any of them can be signed out (`DELETE /v1/me/sessions/:sessionId`), and `POST /v1/auth/sign-out-everywhere` ends them all, this one included.
+- **A sign-in from a new device emails the owner**, with the device, IP address and time (West Africa Time). A browser is recognised by a random device cookie set at sign-in (`httpOnly`, sent only to the sign-in endpoint, kept for a year); the server keeps its hash for each account in a `KnownDevice` table. An account's very first device isn't announced, so signing in after sign-up sends nothing.
+- **Changing the email needs the password.** A link goes to the new address and works for 24 hours; the address changes only when it's opened, and counts as confirmed. If the new address already has an account, it gets a notice instead of a link, and the answer is the same, so this can't be used to find out who has an account.
+- **The old address gets a notice with an undo link for 7 days**, but only if it was confirmed: an unconfirmed address may be someone else's (a typo at sign-up), and an undo link would hand them the account. Undoing puts the old address back, signs out every device and sends a confirmation; the owner then sets a new password with "Forgot password". The change itself keeps everyone signed in.
+- **Change-email links reuse `EmailToken`**, with two new purposes and a `newEmail` column. `email` stays the address the account had when the link was made, so a link stops working if the address changes meanwhile, as all links do.
+- **Notification settings** are per topic, for email (`{ "email": { ... } }`, leaving room for SMS and in-app later): application updates, new applicants, interview reminders (all on by default) and product news (off until chosen, as marketing needs consent). They're stored in a `NotificationSettings` table, one row per user, made at the first change. No email uses them yet: each is checked by the milestone that sends it. Security emails aren't a topic, so they can't be turned off.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Password rules: the breach check and the email's name, on sign-up | Done | `lib/breach-check.ts` calls Have I Been Pwned with `fetch`; `services/passwords.service.ts` holds the rules, for reset and change to reuse. Sign-up checks them before anything else, so the answer is the same whether or not the email has an account. `test/passwords.test.ts` replaces Have I Been Pwned with a server on this machine. |
-| 2. Turnstile on sign-up | Done | `lib/captcha.ts` asks Cloudflare with `fetch`. Sign-up checks the optional `captchaToken` first: missing or forged is `400 CAPTCHA_FAILED`, Cloudflare unreachable is `503 SERVICE_UNAVAILABLE`. `CAPTCHA_DRIVER` is required and `turnstile` needs `TURNSTILE_SECRET_KEY`; local `.env`, tests and CI use `off`. `test/captcha.test.ts` replaces Turnstile with a server on this machine. |
-| 3. Forgot and reset password, with the confirmation email | Done | `POST /v1/auth/forgot-password` (CAPTCHA, same answer for any address, the email queued without waiting so both take as long, one a minute per account) and `POST /v1/auth/reset-password`. Migration `add_password_reset_tokens` adds the `reset_password` token purpose. Jobs `email.password-reset` and `email.password-changed`. `test/reset-password.test.ts`, and end to end through the worker in `test/worker.test.ts`. Clearing the sign-in lock comes with task 5. |
-| 4. Change password | Done | `POST /v1/me/change-password` with `currentPassword` and `newPassword`, limited to 10 tries in 15 minutes per IP address so a stolen access token can't be used to guess the password. This device stays signed in, the others are signed out, and `email.password-changed` is queued. `test/change-password.test.ts`. |
-| 5. Sign-in lockout: growing waits, a 15-minute lock, the owner emailed | Done | `services/sign-in-throttle.service.ts` and the `SignInThrottle` table (migration `add_sign_in_throttle`). Each failure is counted in one statement, so failures at the same moment all count, using the app's clock rather than the database's. Refusals are `429` with `Retry-After`; job `email.account-locked`, once per lock. The per-IP count follows `RATE_LIMIT` like the other per-IP limits, so tests, all from one address, don't lock each other out; `test/sign-in-throttle.test.ts` turns it on and gives each test its own address. |
-| 6. Docs, and each password rule matched to its test | Done | The plan's "Account security rules" now say exactly what was built, with a CAPTCHA row; README covers the CAPTCHA setting, the reset link and the lockout. Migrations applied to the `dev` branch. |
-
-Each password rule in "Account security rules" and the tests that check it:
-
-| Rule | Tests |
-| --- | --- |
-| Passwords | `test/passwords.test.ts` (breached passwords, the email's name, Have I Been Pwned down), `test/reset-password.test.ts` and `test/change-password.test.ts` (the same rules at reset and change) |
-| Forgot password | `test/reset-password.test.ts` (same answer, one email a minute, the 1-hour single-use link, a refused password keeps the link, every session ends, the address is confirmed), `test/captcha.test.ts` (CAPTCHA), `test/worker.test.ts` (end to end), `test/sign-in-throttle.test.ts` (ends a lock) |
-| Change password | `test/change-password.test.ts` (current password needed, a `400` not a `401`, must differ, other devices signed out, confirmation queued) |
-| Failed sign-ins | `test/sign-in-throttle.test.ts` (5 free, growing waits, a 15-minute lock with the owner emailed, unknown emails alike, IP limits, counts starting again) |
-| CAPTCHA | `test/captcha.test.ts` (sign-up and forgot-password, fails closed, required setting) |
+| 1. Device list, signing out one device, signing out everywhere | To do | |
+| 2. Email for a sign-in from a new device | To do | |
+| 3. Change email: the link to the new address, and confirming it | To do | |
+| 4. Undo an email change from the old address | To do | |
+| 5. Notification settings | To do | |
+| 6. Docs, and each change matched to its security email test | To do | |
 
 ## Notes for later
 
@@ -50,6 +40,29 @@ Each password rule in "Account security rules" and the tests that check it:
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 10, passwords
+
+Merged into `master` on 29 December 2026 after CI passed on the branch with all 151 tests. The "done when" test held: every password rule in "Account security rules" has a passing test (table below).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Password rules | Done | Have I Been Pwned's range API (fails open after 3 seconds) and the email's name, in `services/passwords.service.ts`, for sign-up, reset and change. |
+| 2. Turnstile on sign-up | Done | `lib/captcha.ts`; `CAPTCHA_DRIVER` is required; fails closed with `503`. |
+| 3. Forgot and reset password | Done | Same answer for any address; 1-hour single-use links; a reset ends every session, confirms the address and sends a confirmation. |
+| 4. Change password | Done | `POST /v1/me/change-password`; a wrong current password is a `400` on that field; other devices are signed out. |
+| 5. Sign-in lockout | Done | `SignInThrottle`: per email (5 free, then growing waits, a 15-minute lock and an email to the owner at 10) and per IP address (20 free, a lock at 50). |
+| 6. Docs | Done | The plan's rules say exactly what was built. Migrations applied to `dev`. |
+
+Each password rule in "Account security rules" and the tests that check it:
+
+| Rule | Tests |
+| --- | --- |
+| Passwords | `test/passwords.test.ts` (breached passwords, the email's name, Have I Been Pwned down), `test/reset-password.test.ts` and `test/change-password.test.ts` (the same rules at reset and change) |
+| Forgot password | `test/reset-password.test.ts` (same answer, one email a minute, the 1-hour single-use link, a refused password keeps the link, every session ends, the address is confirmed), `test/captcha.test.ts` (CAPTCHA), `test/worker.test.ts` (end to end), `test/sign-in-throttle.test.ts` (ends a lock) |
+| Change password | `test/change-password.test.ts` (current password needed, a `400` not a `401`, must differ, other devices signed out, confirmation queued) |
+| Failed sign-ins | `test/sign-in-throttle.test.ts` (5 free, growing waits, a 15-minute lock with the owner emailed, unknown emails alike, IP limits, counts starting again) |
+| CAPTCHA | `test/captcha.test.ts` (sign-up and forgot-password, fails closed, required setting) |
 
 ### Milestone 9, email sending and verification
 
