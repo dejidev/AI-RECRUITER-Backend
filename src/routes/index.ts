@@ -2,9 +2,11 @@ import { Router } from "express";
 import { accountsRouter } from "./accounts.routes.js";
 import { adminRouter } from "./admin.routes.js";
 import { authRouter } from "./auth.routes.js";
+import { clientsRouter } from "./clients.routes.js";
 import { docsRouter } from "./docs.routes.js";
 import { accountJoinRequestsRouter, myJoinRequestsRouter } from "./join-requests.routes.js";
 import { meRouter } from "./me.routes.js";
+import { pipelineTemplateRouter } from "./pipeline-template.routes.js";
 import { invitationsRouter, teamRouter } from "./team.routes.js";
 
 /**
@@ -19,6 +21,8 @@ v1Router.use("/me", meRouter);
 v1Router.use("/accounts", accountsRouter);
 v1Router.use("/accounts/:accountId", teamRouter);
 v1Router.use("/accounts/:accountId/join-requests", accountJoinRequestsRouter);
+v1Router.use("/accounts/:accountId/clients", clientsRouter);
+v1Router.use("/accounts/:accountId/pipeline-template", pipelineTemplateRouter);
 v1Router.use("/invitations", invitationsRouter);
 v1Router.use("/join-requests", myJoinRequestsRouter);
 v1Router.use("/admin", adminRouter);

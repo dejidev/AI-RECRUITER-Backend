@@ -10,7 +10,7 @@ export const COMPANY_SIZES = ["1-10", "11-50", "51-200", "201-500", "501-1000", 
 export const accountParams = z.object({ accountId: id });
 
 /** Optional text: trimmed, and empty means none. Send null to clear it. */
-const optionalText = (max: number, description: string) =>
+export const optionalText = (max: number, description: string) =>
   z
     .string()
     .trim()
@@ -22,7 +22,7 @@ const optionalText = (max: number, description: string) =>
 
 const accountName = z.string().trim().min(1, "is required").max(100, "must be 100 characters or fewer");
 
-const website = z
+export const website = z
   .string()
   .max(200, "must be 200 characters or fewer")
   .transform((s, ctx) => {

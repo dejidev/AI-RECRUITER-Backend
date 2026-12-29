@@ -332,35 +332,38 @@ enum HiringAccountStatus {
 }
 
 model HiringAccount {
-  id           String                    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  kind         HiringAccountKind
+  id               String                    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  kind             HiringAccountKind
   /// The company's or agency's name, or an individual's display name.
-  name         String
+  name             String
   /// Companies and agencies only, like the four fields after it.
-  website      String?
+  website          String?
   /// The website's host, lowercased and without "www.", for lookup and domain verification.
   /// Null when the website is on a shared platform such as Instagram (src/lib/domains.ts).
-  domain       String?
-  industry     String?
+  domain           String?
+  industry         String?
   /// Number of employees: "1-10", "11-50", "51-200", "201-500", "501-1000" or "1001+".
-  size         String?
+  size             String?
   /// A city or area, such as "Lekki, Lagos".
-  location     String?
+  location         String?
   /// About the company or agency (up to 5,000 characters), or an individual's bio (500).
-  about        String?
-  logoId       String?                   @unique @db.Uuid
-  logo         Document?                 @relation(fields: [logoId], references: [id], onDelete: SetNull)
-  verification HiringAccountVerification @default(unverified)
+  about            String?
+  logoId           String?                   @unique @db.Uuid
+  logo             Document?                 @relation(fields: [logoId], references: [id], onDelete: SetNull)
+  verification     HiringAccountVerification @default(unverified)
   /// When it became verified (by domain or by staff); null while unverified.
-  verifiedAt   DateTime?                 @db.Timestamptz(3)
-  status       HiringAccountStatus       @default(active)
-  createdAt    DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime                  @updatedAt @db.Timestamptz(3)
+  verifiedAt       DateTime?                 @db.Timestamptz(3)
+  status           HiringAccountStatus       @default(active)
+  /// The stages new jobs start with: [{ name, type }] (src/lib/pipeline.ts). Null means the defaults.
+  pipelineTemplate Json?
+  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                  @updatedAt @db.Timestamptz(3)
 
   members             Membership[]
   invitations         Invitation[]
   domainVerifications DomainVerification[]
   joinRequests        JoinRequest[]
+  clients             AgencyClient[]
 
   @@index([domain])
 }
@@ -494,4 +497,22 @@ model JoinRequest {
   @@index([accountId, status])
   @@index([userId, status])
   @@index([answeredById])
+}
+
+/// A company an agency hires for (src/services/clients.service.ts). Names are unique within
+/// the agency in any case: a unique index on (accountId, lower(name)) in the migration, which
+/// also serves lookups by account.
+model AgencyClient {
+  id           String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId    String        @db.Uuid
+  account      HiringAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name         String
+  website      String?
+  industry     String?
+  /// Up to 2,000 characters.
+  about        String?
+  /// Listings show "Confidential client" instead of the name, website and description.
+  confidential Boolean       @default(false)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
 }

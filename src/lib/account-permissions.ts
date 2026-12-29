@@ -13,15 +13,17 @@ export const ACCOUNT_PERMISSIONS = [
   "members.read",
   "members.manage",
   "invitations.send",
+  "clients.manage",
   "join-requests.review",
+  "pipeline.manage",
   "ownership.transfer",
 ] as const;
 
 export type AccountPermission = (typeof ACCOUNT_PERMISSIONS)[number];
 
 const TEAM_MEMBER: readonly AccountPermission[] = ["account.read", "members.read"];
-const LEAD: readonly AccountPermission[] = [...TEAM_MEMBER, "members.manage", "invitations.send"];
-const ADMIN: readonly AccountPermission[] = [...LEAD, "account.edit", "join-requests.review"];
+const LEAD: readonly AccountPermission[] = [...TEAM_MEMBER, "members.manage", "invitations.send", "clients.manage"];
+const ADMIN: readonly AccountPermission[] = [...LEAD, "account.edit", "join-requests.review", "pipeline.manage"];
 const OWNER: readonly AccountPermission[] = [...ADMIN, "ownership.transfer"];
 
 export const ROLE_PERMISSIONS: Record<AccountRole, readonly AccountPermission[]> = {
