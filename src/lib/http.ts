@@ -51,6 +51,11 @@ const CODE_FOR_STATUS: Partial<Record<number, ErrorCode>> = {
  * Throw from any handler or service. The error middleware turns it into
  * { error: { code, message, details, requestId } } with this status.
  */
+/** A 400 on one field, the way schema checks report it. */
+export function fieldError(field: string, message: string): HttpError {
+  return new HttpError(400, `${field}: ${message}`, { code: "VALIDATION_FAILED", details: [{ field, message }] });
+}
+
 export class HttpError extends Error {
   readonly code: ErrorCode;
   readonly details: ErrorDetail[] | undefined;

@@ -5,6 +5,7 @@ import {
   sendEmailChangeLink,
   sendEmailChangeUndoneEmail,
   sendEmailTakenNotice,
+  sendTwoStepEmail,
   sendNewSignInEmail,
   sendPasswordChangedEmail,
   sendPasswordResetEmail,
@@ -35,4 +36,5 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "email.email-taken": (job) => sendEmailTakenNotice(job.data.userId, job.id),
   "email.email-changed": (job) => sendEmailChangedNotice(job.data.userId, job.data.oldEmail, job.data.newEmail),
   "email.email-change-undone": (job) => sendEmailChangeUndoneEmail(job.data.userId, job.id),
+  "email.two-step": (job) => sendTwoStepEmail(job.data.userId, job.data.event, job.id),
 };

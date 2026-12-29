@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { ZodOpenApiPathsObject } from "zod-openapi";
 import * as me from "../controllers/me.controller.js";
+import * as twoStep from "../controllers/two-step.controller.js";
 import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from "../lib/openapi.js";
 import { pageBody, pageQuery } from "../lib/pagination.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -20,6 +21,7 @@ import {
   updateMeBody,
   updateNotificationSettingsBody,
 } from "../schemas/me.schema.js";
+import { enableTwoStepBody, recoveryCodesBody, twoStepSetupBody, twoStepStatusBody } from "../schemas/two-step.schema.js";
 
 /**
  * /v1/me: the signed-in user's own account. Sign-in is checked route by route, because
@@ -38,6 +40,9 @@ meRouter.post("/change-email/confirm", limit(30, 15), me.confirmEmailChange);
 meRouter.post("/change-email/undo", limit(30, 15), me.undoEmailChange);
 meRouter.get("/notification-settings", requireAuth, me.getNotificationSettings);
 meRouter.patch("/notification-settings", requireAuth, me.updateNotificationSettings);
+meRouter.get("/two-step", requireAuth, twoStep.getTwoStep);
+meRouter.post("/two-step/setup", limit(10, 15), requireAuth, twoStep.setUpTwoStep);
+meRouter.post("/two-step/enable", limit(10, 15), requireAuth, twoStep.enableTwoStep);
 meRouter.get("/sessions", requireAuth, me.listSessions);
 meRouter.delete("/sessions/:sessionId", requireAuth, me.endSession);
 
@@ -157,6 +162,58 @@ export const mePaths: ZodOpenApiPathsObject = {
         400: errorResponses.validationFailed,
         401: errorResponses.unauthenticated,
         403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/two-step": {
+    get: {
+      tags: ["Me"],
+      summary: "Two-step verification status",
+      ...signedIn,
+      responses: {
+        200: jsonResponse("Whether it's on, since when, and how many recovery codes are left.", twoStepStatusBody),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/two-step/setup": {
+    post: {
+      tags: ["Me"],
+      summary: "Start setting up two-step verification",
+      description:
+        "Returns a new secret for an authenticator app, and the `otpauth://` link to show as a QR code. Two-step isn't on until `/v1/me/two-step/enable` gets a code from the app. Starting again replaces the secret.",
+      ...signedIn,
+      responses: {
+        200: jsonResponse("The secret, and the link for the QR code.", twoStepSetupBody),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        409: errorResponse("TwoStepAlreadyOn", "Two-step verification is already on: `CONFLICT`."),
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/me/two-step/enable": {
+    post: {
+      tags: ["Me"],
+      summary: "Turn on two-step verification",
+      description:
+        "Needs the password, so a stolen session can't turn it on and lock the owner out, and a code from the app, to show it's set up. Returns 10 recovery codes, once, and emails the owner.",
+      ...signedIn,
+      requestBody: { required: true, content: { "application/json": { schema: enableTwoStepBody } } },
+      responses: {
+        200: jsonResponse("Two-step verification is on.", recoveryCodesBody),
+        400: errorResponse(
+          "EnableTwoStepRefused",
+          "`VALIDATION_FAILED`: the password is wrong (on `password`), or the code is malformed, wrong or expired (on `code`).",
+        ),
+        401: errorResponses.unauthenticated,
+        403: errorResponses.accountDisabled,
+        409: errorResponse("TwoStepNotReady", "Two-step is already on, or setup wasn't started: `CONFLICT`."),
+        429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },
     },

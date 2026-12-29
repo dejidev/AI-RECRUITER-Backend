@@ -157,3 +157,53 @@ export function emailChangeUndoneMessage(): Message {
     footer: ["If you didn't undo the change, reply to this email."],
   });
 }
+
+/** Something changed about two-step verification. */
+export type TwoStepEvent = "on" | "off" | "new-recovery-codes" | "recovery-code-used";
+
+/** Sent for each change to two-step verification, so the owner hears of one they didn't make. */
+export function twoStepMessage(event: TwoStepEvent, recoveryCodesLeft: number): Message {
+  const ifNotYou = "If it wasn't you, reply to this email and we'll help you get back into your account.";
+  switch (event) {
+    case "on":
+      return render({
+        subject: "Two-step verification is on",
+        paragraphs: [
+          "Hello,",
+          "Two-step verification was just turned on for your AI Recruiter account. Signing in now needs a code from your authenticator app, or one of your recovery codes.",
+          "Keep the recovery codes somewhere safe: they're the way in if you lose your phone.",
+        ],
+        footer: [ifNotYou],
+      });
+    case "off":
+      return render({
+        subject: "Two-step verification is off",
+        paragraphs: [
+          "Hello,",
+          "Two-step verification was just turned off for your AI Recruiter account. Signing in now needs only the password.",
+        ],
+        footer: [`If it wasn't you, set a new password now: ${frontendLink("/forgot-password")}`],
+      });
+    case "new-recovery-codes":
+      return render({
+        subject: "New recovery codes",
+        paragraphs: [
+          "Hello,",
+          "New recovery codes were just made for your AI Recruiter account. The old ones no longer work.",
+        ],
+        footer: [ifNotYou],
+      });
+    case "recovery-code-used":
+      return render({
+        subject: "A recovery code was used to sign in",
+        paragraphs: [
+          "Hello,",
+          `A recovery code was just used to sign in to your AI Recruiter account. Each works once; you have ${recoveryCodesLeft} left.`,
+          recoveryCodesLeft <= 3
+            ? "Make new ones soon, under two-step verification in your account settings."
+            : "You can make new ones at any time, under two-step verification in your account settings.",
+        ],
+        footer: [`If it wasn't you, set a new password now: ${frontendLink("/forgot-password")}`],
+      });
+  }
+}

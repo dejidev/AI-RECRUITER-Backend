@@ -23,6 +23,7 @@ export const meBody = z
     id,
     email: z.email(),
     emailVerified: z.boolean().meta({ description: "Whether the address was confirmed through an emailed link." }),
+    twoStepEnabled: z.boolean().meta({ description: "Whether signing in needs a code from an authenticator app." }),
     name: z.string(),
     phone: z.string().nullable(),
     kind: z.enum(["member", "staff"]).meta({
@@ -38,6 +39,7 @@ export function meView(user: User): z.input<typeof meBody> {
     id: user.id,
     email: user.email,
     emailVerified: user.emailVerifiedAt !== null,
+    twoStepEnabled: user.twoStepEnabledAt !== null,
     name: user.name,
     phone: user.phone,
     kind: user.kind,

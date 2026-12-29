@@ -43,25 +43,32 @@ enum UserStatus {
 }
 
 model User {
-  id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  id               String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// Trimmed and lowercased before saving, so one address can only have one account.
-  email           String     @unique
+  email            String     @unique
   /// When the address was confirmed through an emailed link (milestone 9); null until then.
-  emailVerifiedAt DateTime?  @db.Timestamptz(3)
+  emailVerifiedAt  DateTime?  @db.Timestamptz(3)
   /// scrypt, as "salt:key" in base64 (src/lib/password.ts). Never the password itself.
-  passwordHash    String
-  name            String
+  passwordHash     String
+  name             String
   /// International format, such as +2348012345678. Optional.
-  phone           String?
-  kind            UserKind   @default(member)
-  status          UserStatus @default(active)
-  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+  phone            String?
+  kind             UserKind   @default(member)
+  status           UserStatus @default(active)
+  /// Two-step verification (src/services/two-step.service.ts): the authenticator secret,
+  /// encrypted for this user (src/lib/encryption.ts). Set at setup; on once twoStepEnabledAt is.
+  twoStepSecret    String?
+  twoStepEnabledAt DateTime?  @db.Timestamptz(3)
+  /// The last 30-second step a code worked for, so no code works twice.
+  twoStepLastStep  Int?
+  createdAt        DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @db.Timestamptz(3)
 
   sessions             Session[]
   emailTokens          EmailToken[]
   knownDevices         KnownDevice[]
   notificationSettings NotificationSettings?
+  recoveryCodes        RecoveryCode[]
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -100,6 +107,19 @@ model KnownDevice {
 
   @@id([userId, deviceHash])
   @@index([lastSeenAt])
+}
+
+/// Single-use codes for signing in without the authenticator app. Using one deletes it.
+model RecoveryCode {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// HMAC-SHA256 of the code, in hex, under a key derived from ENCRYPTION_KEY
+  /// (src/lib/recovery-codes.ts), so the table alone can't be used to guess codes.
+  codeHash  String   @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, codeHash])
 }
 
 /// The emails a user wants, by topic. Made at the first change; until then every topic has

@@ -1,4 +1,5 @@
 import type { QueueOptions } from "pg-boss";
+import type { TwoStepEvent } from "../emails/account.js";
 
 /**
  * Every kind of background job: its name and the data it carries. Add a job here, give it
@@ -31,6 +32,8 @@ export interface JobData {
   "email.email-changed": { userId: string; oldEmail: string; newEmail: string };
   /** Confirms to the restored address that an email change was undone. */
   "email.email-change-undone": { userId: string };
+  /** Tells the owner about a change to two-step verification. */
+  "email.two-step": { userId: string; event: TwoStepEvent };
 }
 
 export type JobName = keyof JobData;
@@ -53,4 +56,5 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.email-taken": EMAIL,
   "email.email-changed": EMAIL,
   "email.email-change-undone": EMAIL,
+  "email.two-step": EMAIL,
 };

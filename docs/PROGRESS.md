@@ -22,7 +22,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Authenticator codes and encryption | Done | `lib/totp.ts` (checked against RFC 6238's and RFC 4648's published examples) and `lib/encryption.ts` (AES-256-GCM, each value tied to a context; `derivedKey` for HMAC keys). `ENCRYPTION_KEY` is required; CI and `.env.test.example` have throwaway values. `test/totp.test.ts`. |
-| 2. Setting up and turning on two-step, with recovery codes | To do | |
+| 2. Setting up and turning on two-step, with recovery codes | Done | `GET /v1/me/two-step`, `POST /v1/me/two-step/setup` and `/enable`, in `services/two-step.service.ts`. The secret and the last used step are columns on `User` (sign-in already loads that row); codes go in `RecoveryCode` (migration `add_two_step`), made by `lib/recovery-codes.ts`. One job, `email.two-step`, carries which change it was. `fieldError` moved to `lib/http.ts` for both services. `test/two-step.test.ts`. |
 | 3. Sign-in with an authenticator code | To do | |
 | 4. Recovery codes: signing in with one, making new ones; turning two-step off | To do | |
 | 5. Docs, and the "done when" tests | To do | |

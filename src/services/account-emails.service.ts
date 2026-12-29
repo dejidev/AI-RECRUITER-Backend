@@ -1,5 +1,7 @@
 import {
   accountLockedMessage,
+  type TwoStepEvent,
+  twoStepMessage,
   CHANGE_EMAIL_HOURS,
   changeEmailMessage,
   emailChangedMessage,
@@ -149,6 +151,20 @@ export async function sendEmailChangeUndoneEmail(userId: string, jobId: string):
   const { id } = await emailSender.send(
     { to: user.email, ...emailChangeUndoneMessage() },
     { idempotencyKey: `email-change-undone/${jobId}` },
+  );
+  return { sent: true, emailId: id };
+}
+
+/** Tells the owner about a change to two-step verification. */
+export async function sendTwoStepEmail(userId: string, event: TwoStepEvent, jobId: string): Promise<EmailOutcome> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { email: true, _count: { select: { recoveryCodes: true } } },
+  });
+  if (!user) return { sent: false, reason: "the account was deleted" };
+  const { id } = await emailSender.send(
+    { to: user.email, ...twoStepMessage(event, user._count.recoveryCodes) },
+    { idempotencyKey: `two-step/${jobId}` },
   );
   return { sent: true, emailId: id };
 }

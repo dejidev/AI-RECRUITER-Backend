@@ -1,15 +1,11 @@
 import { Prisma, type User } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
-import { HttpError } from "../lib/http.js";
+import { fieldError, HttpError } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { sendJob, sendJobOnce } from "../lib/queue.js";
 import { queueEmail } from "./auth.service.js";
 import { peekEmailToken, useEmailToken } from "./email-tokens.service.js";
 import { checkNewPassword } from "./passwords.service.js";
-
-/** A 400 on one field, the way schema checks report it. */
-const wrongField = (field: string, message: string) =>
-  new HttpError(400, `${field}: ${message}`, { code: "VALIDATION_FAILED", details: [{ field, message }] });
 
 /** Changes the user's name or phone number. A field left out stays as it is. */
 export function updateMe(userId: string, changes: { name?: string; phone?: string | null }): Promise<User> {
@@ -28,10 +24,10 @@ export async function changePassword(
   const { user } = auth;
 
   if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
-    throw wrongField("currentPassword", "is wrong");
+    throw fieldError("currentPassword", "is wrong");
   }
   if (input.newPassword === input.currentPassword) {
-    throw wrongField("newPassword", "must be different from your current password");
+    throw fieldError("newPassword", "must be different from your current password");
   }
   await checkNewPassword(input.newPassword, user.email, "newPassword");
 
@@ -56,8 +52,8 @@ export const EMAIL_TAKEN_NOTICE_EVERY_SECONDS = 60 * 60;
  * are dropped without saying so, so this can't be used to find out who has an account.
  */
 export async function changeEmail(user: User, input: { password: string; newEmail: string }): Promise<void> {
-  if (!(await verifyPassword(input.password, user.passwordHash))) throw wrongField("password", "is wrong");
-  if (input.newEmail === user.email) throw wrongField("newEmail", "is already your email address");
+  if (!(await verifyPassword(input.password, user.passwordHash))) throw fieldError("password", "is wrong");
+  if (input.newEmail === user.email) throw fieldError("newEmail", "is already your email address");
 
   const owner = await db.user.findUnique({ where: { email: input.newEmail }, select: { id: true } });
   if (owner) {
