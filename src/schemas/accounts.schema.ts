@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeWebsite } from "../lib/domains.js";
+import { email } from "./auth.schema.js";
 import { id } from "./common.schema.js";
 
 export const ACCOUNT_KINDS = ["company", "agency", "individual"] as const;
@@ -97,8 +98,10 @@ export const accountBody = z
       .nullable()
       .meta({ description: "The logo's address on this API (a path), for `<img>`; it changes when the logo does. `null` without one." }),
     verification: z.enum(["unverified", "domain", "admin"]).meta({
-      description: "`domain`: a member confirmed a work email at the domain. `admin`: checked by staff.",
+      description:
+        "`domain`: an owner or admin proved they get email at the domain. `admin`: checked by staff. A new website ends domain verification.",
     }),
+    verifiedAt: z.iso.datetime().nullable().meta({ description: "When it was verified; `null` while unverified." }),
     status: z.enum(["active", "suspended", "blocked", "closed"]),
     createdAt: z.iso.datetime(),
     role: z.enum(ACCOUNT_ROLES).meta({ description: "Your role in the account." }),
@@ -106,6 +109,32 @@ export const accountBody = z
   .meta({ id: "HiringAccount" });
 
 export const accountListBody = z.strictObject({ data: z.array(accountBody) });
+
+export const domainVerificationBody = z
+  .strictObject({
+    email: email.meta({
+      description: "An address at exactly the account's domain, such as `hr@acme.ng` for `acme.ng` (not `hr@mail.acme.ng`).",
+    }),
+  })
+  .meta({ id: "DomainVerificationRequest" });
+
+export const domainVerificationResultBody = z
+  .discriminatedUnion("status", [
+    z.strictObject({
+      status: z.literal("verified").meta({ description: "The address was your own, already confirmed: no code needed." }),
+      account: accountBody,
+    }),
+    z.strictObject({
+      status: z.literal("code_sent"),
+      email: z.string().meta({ description: "Where the code went." }),
+      expiresAt: z.iso.datetime().meta({ description: "When the code stops working: 30 minutes after it was sent." }),
+    }),
+  ])
+  .meta({ id: "DomainVerificationResult" });
+
+export const confirmDomainBody = z
+  .strictObject({ code: z.string().trim().regex(/^\d{6}$/, "must be the 6 digits from the email").meta({ example: "042917" }) })
+  .meta({ id: "DomainVerificationConfirmation" });
 
 export const lookupQuery = z.object({
   q: z

@@ -11,7 +11,10 @@ import {
   accountBody,
   accountListBody,
   accountParams,
+  confirmDomainBody,
   createAccountBody,
+  domainVerificationBody,
+  domainVerificationResultBody,
   lookupBody,
   lookupQuery,
   updateOrganisationBody,
@@ -33,12 +36,31 @@ accountsRouter.patch("/:accountId", requireAuth, requireAccountPermission("accou
 accountsRouter.put("/:accountId/logo", limit(30, 15), requireAuth, requireAccountPermission("account.edit"), upload.single("logo"), accounts.setLogo);
 accountsRouter.delete("/:accountId/logo", requireAuth, requireAccountPermission("account.edit"), accounts.removeLogo);
 accountsRouter.get("/:accountId/logo", accounts.getLogo);
+accountsRouter.post(
+  "/:accountId/domain-verification",
+  limit(10, 60),
+  requireAuth,
+  requireAccountPermission("account.edit"),
+  accounts.requestDomainVerification,
+);
+accountsRouter.post(
+  "/:accountId/domain-verification/confirm",
+  limit(20, 15),
+  requireAuth,
+  requireAccountPermission("account.edit"),
+  accounts.confirmDomainVerification,
+);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
 
 const notAdmin = errorResponse(
   "NotAccountAdmin",
   "The caller is in the account but isn't its owner or an admin: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
+);
+
+const cannotVerify = errorResponse(
+  "CannotVerifyDomain",
+  "`CONFLICT`: the account is an individual's, has no website on its own domain, or is verified already; or, when confirming, no code was asked for or the website changed since.",
 );
 
 export const accountNotFound = errorResponse(
@@ -184,6 +206,48 @@ export const accountsPaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: notAdmin,
         404: accountNotFound,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/domain-verification": {
+    post: {
+      tags: ["Hiring accounts"],
+      summary: "Verify the account's domain",
+      description:
+        "For the owner and admins of a company or agency whose website is on its own domain. Emails a 6-digit code to an address at exactly that domain; send it to `/confirm` within 30 minutes. If the address is your own and already confirmed, the account is verified at once. At most one code a minute and 5 a day per account. Verified accounts rank first in lookup, and people with a confirmed email at the domain join them without asking (see join requests).",
+      ...signedIn,
+      requestParams: { path: accountParams },
+      requestBody: { required: true, content: { "application/json": { schema: domainVerificationBody } } },
+      responses: {
+        200: jsonResponse("Verified at once, or the code was sent.", domainVerificationResultBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: notAdmin,
+        404: accountNotFound,
+        409: cannotVerify,
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/domain-verification/confirm": {
+    post: {
+      tags: ["Hiring accounts"],
+      summary: "Enter the domain verification code",
+      description:
+        "Checks the latest code sent. After 5 wrong tries, or 30 minutes, ask for a new one.",
+      ...signedIn,
+      requestParams: { path: accountParams },
+      requestBody: { required: true, content: { "application/json": { schema: confirmDomainBody } } },
+      responses: {
+        200: jsonResponse("The account, now verified.", accountBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: notAdmin,
+        404: accountNotFound,
+        409: cannotVerify,
+        429: errorResponses.rateLimited,
         500: errorResponses.internalError,
       },
     },

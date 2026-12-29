@@ -129,3 +129,23 @@ export function invitationIdOf(token: string): string | null {
   const expected = invitationSignature(invitationId);
   return given.length === expected.length && timingSafeEqual(given, expected) ? invitationId : null;
 }
+
+/*
+ * Domain verification codes: 6 digits computed from the verification's id with a server
+ * key, so nothing usable is stored and a retried email carries the same code. Five wrong
+ * tries end a code, so guessing one is a 1 in 200,000 chance.
+ */
+
+const domainCodeKey = deriveKey("domain verification codes");
+
+export function domainCode(verificationId: string): string {
+  const mac = createHmac("sha256", domainCodeKey).update(verificationId).digest();
+  return String(mac.readUInt32BE(0) % 1_000_000).padStart(6, "0");
+}
+
+/** Whether `code` is the one for this verification, compared in constant time. */
+export function domainCodeMatches(verificationId: string, code: string): boolean {
+  const expected = Buffer.from(domainCode(verificationId));
+  const given = Buffer.from(code);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}

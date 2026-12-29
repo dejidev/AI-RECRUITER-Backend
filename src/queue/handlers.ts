@@ -14,6 +14,7 @@ import {
 } from "../services/account-emails.service.js";
 import { sendInvitationEmail } from "../services/invitations.service.js";
 import { sendOwnershipTransferredEmail } from "../services/members.service.js";
+import { sendDomainCodeEmail } from "../services/verification.service.js";
 import type { JobData, JobName } from "./jobs.js";
 
 /** Does one job. What it returns is saved as the job's output. */
@@ -41,4 +42,5 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "email.two-step": (job) => sendTwoStepEmail(job.data.userId, job.data.event, job.id),
   "email.invitation": (job) => sendInvitationEmail(job.data.invitationId, job.id),
   "email.ownership-transferred": (job) => sendOwnershipTransferredEmail(job.data, job.id),
+  "email.domain-code": (job) => sendDomainCodeEmail(job.data.verificationId, job.id),
 };

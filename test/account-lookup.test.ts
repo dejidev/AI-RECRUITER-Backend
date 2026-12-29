@@ -53,7 +53,7 @@ before(async () => {
   foods = await create({ kind: "company", name: `${tag} Foods`, website: `www.${tag}foods.ng`, location: "Ikeja, Lagos", about: "Snacks." });
   // A second account at the same domain, which staff have verified: it comes first.
   sameDomain = await create({ kind: "company", name: "Plain Name Holdings", website: `https://${tag}foods.ng/group` });
-  await db.hiringAccount.update({ where: { id: sameDomain }, data: { verification: "admin" } });
+  await db.hiringAccount.update({ where: { id: sameDomain }, data: { verification: "admin", verifiedAt: new Date() } });
   talent = await create({ kind: "agency", name: `${tag} Talent` });
   person = await create({ kind: "individual", name: `${tag} Person` });
 });

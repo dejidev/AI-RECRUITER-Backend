@@ -38,6 +38,8 @@ export interface JobData {
   "email.invitation": { invitationId: string };
   /** Tells the new owner, or the previous one, that a hiring account's ownership moved. */
   "email.ownership-transferred": { accountId: string; previousOwnerId: string; newOwnerId: string; to: "previous" | "new" };
+  /** Emails a domain verification code to the address at the account's domain. */
+  "email.domain-code": { verificationId: string };
 }
 
 export type JobName = keyof JobData;
@@ -63,4 +65,5 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.two-step": EMAIL,
   "email.invitation": EMAIL,
   "email.ownership-transferred": EMAIL,
+  "email.domain-code": EMAIL,
 };

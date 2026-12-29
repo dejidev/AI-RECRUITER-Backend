@@ -23,6 +23,7 @@ export function accountView(account: HiringAccount, role: AccountRole) {
     about: account.about,
     logoUrl: logoUrl(account),
     verification: account.verification,
+    verifiedAt: account.verifiedAt?.toISOString() ?? null,
     status: account.status,
     createdAt: account.createdAt.toISOString(),
     role,
@@ -58,9 +59,15 @@ export async function createAccount(user: User, input: CreateAccountInput) {
 
 /** Changes the profile: only the fields given. A new website brings its domain. */
 export async function updateAccount(account: HiringAccount, role: AccountRole, input: UpdateAccountInput) {
+  const domain = domainFor("website" in input ? input.website : undefined);
+  // Domain verification was for the old domain. (Staff verification stays: staff checked the company.)
+  const unverify =
+    account.verification === "domain" && "domain" in domain && domain.domain !== account.domain
+      ? { verification: "unverified" as const, verifiedAt: null }
+      : {};
   const updated = await db.hiringAccount.update({
     where: { id: account.id },
-    data: { ...input, ...domainFor("website" in input ? input.website : undefined) },
+    data: { ...input, ...domain, ...unverify },
   });
   return accountView(updated, role);
 }

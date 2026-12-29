@@ -20,7 +20,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Domain verification | Planned | |
+| 1. Domain verification | Done | `POST /v1/accounts/{id}/domain-verification` and `…/confirm`, for the owner and admins. A `DomainVerification` row per code (attempts, expiry); accounts get `verifiedAt`. Tests: `test/domain-verification.test.ts`. |
 | 2. Join requests: ask, review, approve, reject | Planned | |
 | 3. Automatic approval for a matching work email | Planned | |
 | 4. Agency clients | Planned | |

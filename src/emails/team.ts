@@ -61,3 +61,16 @@ export function ownershipTransferredMessage(input: {
     footer: ["You're receiving this because ownership of a hiring account changed."],
   });
 }
+
+/** The code that verifies a hiring account's domain, sent to an address at that domain. */
+export function domainCodeMessage(input: { accountName: string; requesterName: string; domain: string; code: string }): Message {
+  return render({
+    subject: `${input.code} is your code to verify ${input.domain} on AI Recruiter`,
+    paragraphs: [
+      "Hello,",
+      `${input.requesterName} is verifying that ${input.accountName} on AI Recruiter belongs to ${input.domain}, and gave this address to prove it.`,
+      `The code is ${input.code}. It works for 30 minutes: enter it where it was asked for.`,
+    ],
+    footer: ["If you don't know about this, ignore this email: without the code, nothing happens."],
+  });
+}

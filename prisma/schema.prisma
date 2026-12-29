@@ -72,6 +72,7 @@ model User {
   signInChallenges     SignInChallenge[]
   staffProfile         StaffProfile?
   memberships          Membership[]
+  domainVerifications  DomainVerification[]
 }
 
 /// One signed-in device. Signing out deletes the row; so does deleting the user.
@@ -348,17 +349,20 @@ model HiringAccount {
   logoId       String?                   @unique @db.Uuid
   logo         Document?                 @relation(fields: [logoId], references: [id], onDelete: SetNull)
   verification HiringAccountVerification @default(unverified)
+  /// When it became verified (by domain or by staff); null while unverified.
+  verifiedAt   DateTime?                 @db.Timestamptz(3)
   status       HiringAccountStatus       @default(active)
   createdAt    DateTime                  @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime                  @updatedAt @db.Timestamptz(3)
 
-  members     Membership[]
-  invitations Invitation[]
+  members             Membership[]
+  invitations         Invitation[]
+  domainVerifications DomainVerification[]
 
   @@index([domain])
 }
 
-/// What a member may do, highest first. The plan's permission map arrives in milestone 15.
+/// What a member may do, highest first. What each may do is in src/lib/account-permissions.ts.
 enum AccountRole {
   owner
   admin
@@ -429,4 +433,29 @@ model Invitation {
   @@index([accountId, createdAt])
   @@index([invitedById])
   @@index([leadId])
+}
+
+/// A code sent to an address at a hiring account's domain, to verify the account (milestone
+/// 16). The code is computed from the id with a server key (src/lib/tokens.ts), so none is
+/// stored. Kept after use, as the record of which address verified the account.
+model DomainVerification {
+  id            String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId     String        @db.Uuid
+  account       HiringAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Lowercased, at `domain`.
+  email         String
+  /// The account's domain when the code was sent. A code stops working if the domain changes.
+  domain        String
+  /// Who asked for the code (an owner or admin then).
+  requestedById String?       @db.Uuid
+  requestedBy   User?         @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  /// Wrong codes tried: at most 5.
+  attempts      Int           @default(0)
+  expiresAt     DateTime      @db.Timestamptz(3)
+  /// When the right code was entered, or, for the requester's own confirmed address, when it was asked.
+  confirmedAt   DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@index([requestedById])
 }

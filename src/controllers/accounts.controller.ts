@@ -4,12 +4,15 @@ import { accountOf } from "../middleware/account.js";
 import { authOf } from "../middleware/auth.js";
 import {
   accountParams,
+  confirmDomainBody,
   createAccountBody,
+  domainVerificationBody,
   lookupQuery,
   updateIndividualBody,
   updateOrganisationBody,
 } from "../schemas/accounts.schema.js";
 import * as accounts from "../services/accounts.service.js";
+import * as verification from "../services/verification.service.js";
 
 export const createAccount: RequestHandler = async (req, res) => {
   res.status(201).json(await accounts.createAccount(authOf(req).user, createAccountBody.parse(req.body)));
@@ -49,6 +52,15 @@ export const getLogo: RequestHandler = async (req, res) => {
   // Browsers may reuse the redirect while the link still works.
   res.set("Cache-Control", "private, max-age=240");
   res.redirect(302, link.url);
+};
+
+export const requestDomainVerification: RequestHandler = async (req, res) => {
+  const { email } = domainVerificationBody.parse(req.body);
+  res.json(await verification.requestDomainVerification(accountOf(req), authOf(req).user, email));
+};
+
+export const confirmDomainVerification: RequestHandler = async (req, res) => {
+  res.json(await verification.confirmDomainVerification(accountOf(req), confirmDomainBody.parse(req.body).code));
 };
 
 export const lookupAccounts: RequestHandler = async (req, res) => {
