@@ -97,9 +97,19 @@ jobs:
       - name: Run migrations and tests
         shell: bash # with pipefail: a failing npm test fails the step despite tee
         run: |
+          set +e
           npm test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          status=${PIPESTATUS[0]}
+          set -e
           tests=$(sed -n 's/^ℹ tests \([0-9][0-9]*\)$/\1/p' "$RUNNER_TEMP/test.log")
           passed=$(sed -n 's/^ℹ pass \([0-9][0-9]*\)$/\1/p' "$RUNNER_TEMP/test.log")
+          if [ "$status" -ne 0 ]; then
+            # Each failed test's name as an annotation, which can be read without signing in.
+            sed -n '/^✖ failing tests:/,$p' "$RUNNER_TEMP/test.log" | sed -n 's/^ *✖ \(.*\) ([0-9.]*ms)$/\1/p' | sort -u |
+              while read -r name; do echo "::error title=Failed test::$name"; done
+            echo "::error title=Tests::${passed:-0} of ${tests:-0} tests passed."
+            exit "$status"
+          fi
           if [ "${tests:-0}" -eq 0 ]; then echo "::error::No tests ran."; exit 1; fi
           echo "::notice title=Tests::$passed of $tests tests passed."
         env:

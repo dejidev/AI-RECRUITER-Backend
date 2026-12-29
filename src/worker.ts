@@ -18,9 +18,13 @@ const STOP_TIMEOUT_MS = 30_000;
 
 const boss = createBoss("worker");
 
-/** Runs jobs of one kind. The data's type comes from queue/jobs.ts, which the queue can't know. */
+/**
+ * Runs jobs of one kind. The data's type comes from queue/jobs.ts, which the queue can't know.
+ * While jobs keep coming, the next is fetched at once (burstWhenBatchFull); by default
+ * pg-boss waits 2 seconds between jobs, so 300 sign-ups took 10 minutes to get their emails.
+ */
 async function workOn<N extends JobName>(name: N) {
-  await boss.work(name, { includeMetadata: true }, async ([job]) =>
+  await boss.work(name, { includeMetadata: true, burstWhenBatchFull: true }, async ([job]) =>
     runJob(name, job as JobWithMetadata<JobData[N]>),
   );
 }
