@@ -10,10 +10,11 @@ Every endpoint, grouped as in the live docs at `/v1/docs/`. Errors all have the 
 - [Auth](#auth)
 - [Me](#me)
 - [Hiring accounts](#hiring-accounts)
+- [Team](#team)
 - [Join requests](#join-requests)
 - [Agency clients](#agency-clients)
+- [Lists](#lists)
 - [Admin](#admin)
-- [Team](#team)
 - [Schemas](#schemas)
 
 ## System
@@ -871,377 +872,9 @@ For the owner and admins. Answers with the defaults.
 - `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
-## Join requests
-
-Asking to join a company or agency, and answering.
-
-### `GET /v1/accounts/{accountId}/join-requests`
-
-**The account's join requests** · needs `Authorization: Bearer <access token>`
-
-For the owner and admins. Newest first.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Query parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `limit` | integer | no | How many items to return, from 1 to 100. 1–100; default `20` |
-| `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
-| `status` | `"pending"` \| `"approved"` \| `"rejected"` \| `"cancelled"` | no | Only requests in this state. |
-
-**Responses**
-
-- `200`: A page of join requests. Returns the fields below.
-
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `data` | [JoinRequest](#schema-joinrequest)[] | yes |  |
-| `nextCursor` | string (id) \| null | yes | Pass as `?cursor=` for the next page; `null` on the last page. |
-
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is in the account but isn't its owner or an admin, or (approving) the role isn't below their own: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `POST /v1/accounts/{accountId}/join-requests`
-
-**Ask to join a company or agency** · needs `Authorization: Bearer <access token>`
-
-For anyone signed in with a confirmed email address; find the account with lookup. If the account is verified (by its domain or by staff) and your email address is at its domain, you join at once as a team member and the answer's status is `approved`. Otherwise the owner and admins are emailed to approve or reject it, and you're emailed their answer. One pending request per account, at most 10 pending in all; after a rejection, you can ask again 7 days later.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Body** (`application/json`, optional)
-
-[AskToJoin](#schema-asktojoin)
-
-**Responses**
-
-- `201`: The request: `pending`, or `approved` if you joined at once. Returns [MyJoinRequest](#schema-myjoinrequest).
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller's email address isn't confirmed, or the caller is staff: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such company or agency, or it's an individual's account, or not active: `NOT_FOUND`.
-- `409`: The caller is a member already, has a pending request to this account, has 10 pending requests, or was turned down less than 7 days ago (the message says when to try again): `CONFLICT`.
-- `429`: Too many requests. Try again later: `RATE_LIMITED`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `POST /v1/accounts/{accountId}/join-requests/{requestId}/approve`
-
-**Approve a join request** · needs `Authorization: Bearer <access token>`
-
-For the owner and admins. The person joins with the role given, below your own (team member if left out), and is emailed. Pending invitations to their address in this account are cancelled.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-| `requestId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Body** (`application/json`, optional)
-
-[ApproveJoinRequest](#schema-approvejoinrequest)
-
-**Responses**
-
-- `200`: The approved request. Returns [JoinRequest](#schema-joinrequest).
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is in the account but isn't its owner or an admin, or (approving) the role isn't below their own: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or join request, or the caller isn't in the account: `NOT_FOUND`.
-- `409`: The request was approved, rejected or withdrawn already, or (approving) the person is a member already: `CONFLICT`.
-- `429`: Too many requests. Try again later: `RATE_LIMITED`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `POST /v1/accounts/{accountId}/join-requests/{requestId}/reject`
-
-**Reject a join request** · needs `Authorization: Bearer <access token>`
-
-For the owner and admins. The person is emailed, and can ask again 7 days later.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-| `requestId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Responses**
-
-- `200`: The rejected request. Returns [JoinRequest](#schema-joinrequest).
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is in the account but isn't its owner or an admin, or (approving) the role isn't below their own: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or join request, or the caller isn't in the account: `NOT_FOUND`.
-- `409`: The request was approved, rejected or withdrawn already, or (approving) the person is a member already: `CONFLICT`.
-- `429`: Too many requests. Try again later: `RATE_LIMITED`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `GET /v1/join-requests`
-
-**Your join requests** · needs `Authorization: Bearer <access token>`
-
-The requests you made, newest first.
-
-**Query parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `limit` | integer | no | How many items to return, from 1 to 100. 1–100; default `20` |
-| `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
-| `status` | `"pending"` \| `"approved"` \| `"rejected"` \| `"cancelled"` | no | Only requests in this state. |
-
-**Responses**
-
-- `200`: A page of your join requests. Returns the fields below.
-
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `data` | [MyJoinRequest](#schema-myjoinrequest)[] | yes |  |
-| `nextCursor` | string (id) \| null | yes | Pass as `?cursor=` for the next page; `null` on the last page. |
-
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `DELETE /v1/join-requests/{requestId}`
-
-**Withdraw a join request** · needs `Authorization: Bearer <access token>`
-
-Your own pending request. It stays in your list as `cancelled`.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `requestId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Responses**
-
-- `204`: Withdrawn.
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
-- `404`: No such join request, or it isn't the caller's: `NOT_FOUND`.
-- `409`: It was approved, rejected or withdrawn already: `CONFLICT`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-## Agency clients
-
-The companies an agency hires for.
-
-### `GET /v1/accounts/{accountId}/clients`
-
-**An agency's clients** · needs `Authorization: Bearer <access token>`
-
-For any member. Every client, by name: an agency has at most 500.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Responses**
-
-- `200`: The agency's clients. Returns the fields below.
-
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `data` | [AgencyClient](#schema-agencyclient)[] | yes | Every client, by name. |
-
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
-- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
-- `409`: The account isn't an agency: only agencies have clients. `CONFLICT`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `POST /v1/accounts/{accountId}/clients`
-
-**Add a client** · needs `Authorization: Bearer <access token>`
-
-For the owner, admins and lead hiring managers of an agency. Names are unique within the agency, in any case.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Body** (`application/json`)
-
-[CreateAgencyClient](#schema-createagencyclient)
-
-**Responses**
-
-- `201`: The new client. Returns [AgencyClient](#schema-agencyclient).
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member: only the owner, admins and lead hiring managers manage clients. `FORBIDDEN`; `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
-- `409`: Another client has this name (in any case), the account isn't an agency, or (adding) it has 500 clients: `CONFLICT`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `PATCH /v1/accounts/{accountId}/clients/{clientId}`
-
-**Change a client** · needs `Authorization: Bearer <access token>`
-
-For the owner, admins and lead hiring managers. Only the fields sent change.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-| `clientId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Body** (`application/json`)
-
-[UpdateAgencyClient](#schema-updateagencyclient)
-
-**Responses**
-
-- `200`: The changed client. Returns [AgencyClient](#schema-agencyclient).
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member: only the owner, admins and lead hiring managers manage clients. `FORBIDDEN`; `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or client, or the caller isn't in the account: `NOT_FOUND`.
-- `409`: Another client has this name (in any case), the account isn't an agency, or (adding) it has 500 clients: `CONFLICT`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `DELETE /v1/accounts/{accountId}/clients/{clientId}`
-
-**Delete a client** · needs `Authorization: Bearer <access token>`
-
-For the owner, admins and lead hiring managers.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-| `clientId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Responses**
-
-- `204`: Deleted.
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member: only the owner, admins and lead hiring managers manage clients. `FORBIDDEN`; `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or client, or the caller isn't in the account: `NOT_FOUND`.
-- `409`: The account isn't an agency: only agencies have clients. `CONFLICT`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-## Admin
-
-Tools for platform staff. Each needs a staff permission.
-
-### `GET /v1/admin/me`
-
-**Your staff role and permissions** · needs `Authorization: Bearer <access token>`
-
-For the admin console, to show only the tools this staff member may use.
-
-**Responses**
-
-- `200`: The staff member's access. Returns [StaffMe](#schema-staffme).
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: `FORBIDDEN` for a caller who isn't staff; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `GET /v1/admin/permissions`
-
-**Every staff permission** · needs `Authorization: Bearer <access token>`
-
-The names a staff role can list. Super admins only.
-
-**Responses**
-
-- `200`: Every permission, with what it allows. Returns the fields below.
-
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `permissions` | object[] | yes |  |
-| `permissions[].name` | [Permission](#schema-permission) | yes |  |
-| `permissions[].description` | string | yes |  |
-
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: `FORBIDDEN` for a caller who isn't a super admin; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `GET /v1/admin/audit-log`
-
-**The audit log** · needs `Authorization: Bearer <access token>`
-
-Every staff action, newest first, with who did it, to what, why and from which IP address. Super admins only. Entries can't be changed or deleted.
-
-**Query parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `limit` | integer | no | How many items to return, from 1 to 100. 1–100; default `20` |
-| `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
-| `actorId` | string (id) | no | Only this staff member's actions. |
-| `action` | [AuditAction](#schema-auditaction) | no | Only this action. |
-| `targetId` | string (id) | no | Only actions on this record, such as a user. |
-
-**Responses**
-
-- `200`: One page of entries. Returns the fields below.
-
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `data` | [AuditEntry](#schema-auditentry)[] | yes |  |
-| `nextCursor` | string (id) \| null | yes | Pass as `?cursor=` for the next page; `null` on the last page. |
-
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: `FORBIDDEN` for a caller who isn't a super admin; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
-### `POST /v1/admin/users/{userId}/reset-two-step`
-
-**Turn off a user's two-step verification** · needs `Authorization: Bearer <access token>`
-
-For someone who lost both the phone and the recovery codes, once their identity is checked. Deletes their authenticator secret and recovery codes, signs them out everywhere, records the reason in the audit log and emails them. Needs `users.manage`; a staff member's needs a super admin. Nobody can reset their own.
-
-**Path parameters**
-
-| Name | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `userId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
-
-**Body** (`application/json`)
-
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `reason` | string | yes | Why, for the audit log: such as how the user's identity was checked, and the support ticket. 1–1000 characters |
-
-**Responses**
-
-- `204`: Two-step verification is off for the user.
-- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
-- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: `FORBIDDEN`: the caller isn't staff with `users.manage`, the user is staff and the caller isn't a super admin, or the user is the caller. `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification; `ACCOUNT_DISABLED` for a suspended account.
-- `404`: The path or the record doesn't exist: `NOT_FOUND`.
-- `409`: The user's two-step verification is off already: `CONFLICT`.
-- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
-
 ## Team
+
+Members, roles, invitations, leaving and transferring ownership.
 
 ### `GET /v1/accounts/{accountId}/members`
 
@@ -1551,6 +1184,416 @@ The link stops working. The caller must be signed in with the address it was sen
 - `429`: Too many requests. Try again later: `RATE_LIMITED`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+## Join requests
+
+Asking to join a company or agency, and answering.
+
+### `GET /v1/accounts/{accountId}/join-requests`
+
+**The account's join requests** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins. Newest first.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Query parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `limit` | integer | no | How many items to return, from 1 to 100. 1–100; default `20` |
+| `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
+| `status` | `"pending"` \| `"approved"` \| `"rejected"` \| `"cancelled"` | no | Only requests in this state. |
+
+**Responses**
+
+- `200`: A page of join requests. Returns the fields below.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [JoinRequest](#schema-joinrequest)[] | yes |  |
+| `nextCursor` | string (id) \| null | yes | Pass as `?cursor=` for the next page; `null` on the last page. |
+
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is in the account but isn't its owner or an admin, or (approving) the role isn't below their own: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/accounts/{accountId}/join-requests`
+
+**Ask to join a company or agency** · needs `Authorization: Bearer <access token>`
+
+For anyone signed in with a confirmed email address; find the account with lookup. If the account is verified (by its domain or by staff) and your email address is at its domain, you join at once as a team member and the answer's status is `approved`. Otherwise the owner and admins are emailed to approve or reject it, and you're emailed their answer. One pending request per account, at most 10 pending in all; after a rejection, you can ask again 7 days later.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`, optional)
+
+[AskToJoin](#schema-asktojoin)
+
+**Responses**
+
+- `201`: The request: `pending`, or `approved` if you joined at once. Returns [MyJoinRequest](#schema-myjoinrequest).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller's email address isn't confirmed, or the caller is staff: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such company or agency, or it's an individual's account, or not active: `NOT_FOUND`.
+- `409`: The caller is a member already, has a pending request to this account, has 10 pending requests, or was turned down less than 7 days ago (the message says when to try again): `CONFLICT`.
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/accounts/{accountId}/join-requests/{requestId}/approve`
+
+**Approve a join request** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins. The person joins with the role given, below your own (team member if left out), and is emailed. Pending invitations to their address in this account are cancelled.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `requestId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`, optional)
+
+[ApproveJoinRequest](#schema-approvejoinrequest)
+
+**Responses**
+
+- `200`: The approved request. Returns [JoinRequest](#schema-joinrequest).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is in the account but isn't its owner or an admin, or (approving) the role isn't below their own: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or join request, or the caller isn't in the account: `NOT_FOUND`.
+- `409`: The request was approved, rejected or withdrawn already, or (approving) the person is a member already: `CONFLICT`.
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/accounts/{accountId}/join-requests/{requestId}/reject`
+
+**Reject a join request** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins. The person is emailed, and can ask again 7 days later.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `requestId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The rejected request. Returns [JoinRequest](#schema-joinrequest).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is in the account but isn't its owner or an admin, or (approving) the role isn't below their own: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or join request, or the caller isn't in the account: `NOT_FOUND`.
+- `409`: The request was approved, rejected or withdrawn already, or (approving) the person is a member already: `CONFLICT`.
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/join-requests`
+
+**Your join requests** · needs `Authorization: Bearer <access token>`
+
+The requests you made, newest first.
+
+**Query parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `limit` | integer | no | How many items to return, from 1 to 100. 1–100; default `20` |
+| `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
+| `status` | `"pending"` \| `"approved"` \| `"rejected"` \| `"cancelled"` | no | Only requests in this state. |
+
+**Responses**
+
+- `200`: A page of your join requests. Returns the fields below.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [MyJoinRequest](#schema-myjoinrequest)[] | yes |  |
+| `nextCursor` | string (id) \| null | yes | Pass as `?cursor=` for the next page; `null` on the last page. |
+
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `DELETE /v1/join-requests/{requestId}`
+
+**Withdraw a join request** · needs `Authorization: Bearer <access token>`
+
+Your own pending request. It stays in your list as `cancelled`.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `requestId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `204`: Withdrawn.
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
+- `404`: No such join request, or it isn't the caller's: `NOT_FOUND`.
+- `409`: It was approved, rejected or withdrawn already: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+## Agency clients
+
+The companies an agency hires for.
+
+### `GET /v1/accounts/{accountId}/clients`
+
+**An agency's clients** · needs `Authorization: Bearer <access token>`
+
+For any member. Every client, by name: an agency has at most 500.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The agency's clients. Returns the fields below.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [AgencyClient](#schema-agencyclient)[] | yes | Every client, by name. |
+
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
+- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
+- `409`: The account isn't an agency: only agencies have clients. `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/accounts/{accountId}/clients`
+
+**Add a client** · needs `Authorization: Bearer <access token>`
+
+For the owner, admins and lead hiring managers of an agency. Names are unique within the agency, in any case.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[CreateAgencyClient](#schema-createagencyclient)
+
+**Responses**
+
+- `201`: The new client. Returns [AgencyClient](#schema-agencyclient).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member: only the owner, admins and lead hiring managers manage clients. `FORBIDDEN`; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
+- `409`: Another client has this name (in any case), the account isn't an agency, or (adding) it has 500 clients: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `PATCH /v1/accounts/{accountId}/clients/{clientId}`
+
+**Change a client** · needs `Authorization: Bearer <access token>`
+
+For the owner, admins and lead hiring managers. Only the fields sent change.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `clientId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[UpdateAgencyClient](#schema-updateagencyclient)
+
+**Responses**
+
+- `200`: The changed client. Returns [AgencyClient](#schema-agencyclient).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member: only the owner, admins and lead hiring managers manage clients. `FORBIDDEN`; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or client, or the caller isn't in the account: `NOT_FOUND`.
+- `409`: Another client has this name (in any case), the account isn't an agency, or (adding) it has 500 clients: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `DELETE /v1/accounts/{accountId}/clients/{clientId}`
+
+**Delete a client** · needs `Authorization: Bearer <access token>`
+
+For the owner, admins and lead hiring managers.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `clientId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `204`: Deleted.
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member: only the owner, admins and lead hiring managers manage clients. `FORBIDDEN`; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or client, or the caller isn't in the account: `NOT_FOUND`.
+- `409`: The account isn't an agency: only agencies have clients. `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+## Lists
+
+Categories, locations and skill names for job forms and search filters.
+
+### `GET /v1/meta/categories`
+
+**Job categories** · public
+
+For job forms and search filters, covering domestic and blue-collar work as well as office roles. Public. Rarely changes: the answer has `Cache-Control: public, max-age=3600` and an `ETag`, so keep it and ask again with `If-None-Match` after an hour.
+
+**Responses**
+
+- `200`: Every category. Returns [CategoryList](#schema-categorylist).
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/meta/locations`
+
+**States and cities** · public
+
+Nigeria's 36 states and the FCT, each with its capital, main towns and (for Lagos and Abuja) areas. Jobs name a state, or a city within one. Public. Rarely changes: the answer has `Cache-Control: public, max-age=3600` and an `ETag`, so keep it and ask again with `If-None-Match` after an hour.
+
+**Responses**
+
+- `200`: Every state with its cities. Returns [LocationList](#schema-locationlist).
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/meta/skills`
+
+**Skill names to suggest** · public
+
+Suggestions while typing skills, so people spell them the same way. Skills on jobs are free tags: any name is allowed, not only these. The whole list is small, so filter it in the browser. Public. Rarely changes: the answer has `Cache-Control: public, max-age=3600` and an `ETag`, so keep it and ask again with `If-None-Match` after an hour.
+
+**Responses**
+
+- `200`: Every suggestion. Returns [SkillList](#schema-skilllist).
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+## Admin
+
+Tools for platform staff. Each needs a staff permission.
+
+### `GET /v1/admin/me`
+
+**Your staff role and permissions** · needs `Authorization: Bearer <access token>`
+
+For the admin console, to show only the tools this staff member may use.
+
+**Responses**
+
+- `200`: The staff member's access. Returns [StaffMe](#schema-staffme).
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't staff; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/admin/permissions`
+
+**Every staff permission** · needs `Authorization: Bearer <access token>`
+
+The names a staff role can list. Super admins only.
+
+**Responses**
+
+- `200`: Every permission, with what it allows. Returns the fields below.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `permissions` | object[] | yes |  |
+| `permissions[].name` | [Permission](#schema-permission) | yes |  |
+| `permissions[].description` | string | yes |  |
+
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't a super admin; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/admin/audit-log`
+
+**The audit log** · needs `Authorization: Bearer <access token>`
+
+Every staff action, newest first, with who did it, to what, why and from which IP address. Super admins only. Entries can't be changed or deleted.
+
+**Query parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `limit` | integer | no | How many items to return, from 1 to 100. 1–100; default `20` |
+| `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
+| `actorId` | string (id) | no | Only this staff member's actions. |
+| `action` | [AuditAction](#schema-auditaction) | no | Only this action. |
+| `targetId` | string (id) | no | Only actions on this record, such as a user. |
+
+**Responses**
+
+- `200`: One page of entries. Returns the fields below.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [AuditEntry](#schema-auditentry)[] | yes |  |
+| `nextCursor` | string (id) \| null | yes | Pass as `?cursor=` for the next page; `null` on the last page. |
+
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't a super admin; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/admin/users/{userId}/reset-two-step`
+
+**Turn off a user's two-step verification** · needs `Authorization: Bearer <access token>`
+
+For someone who lost both the phone and the recovery codes, once their identity is checked. Deletes their authenticator secret and recovery codes, signs them out everywhere, records the reason in the audit log and emails them. Needs `users.manage`; a staff member's needs a super admin. Nobody can reset their own.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `userId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why, for the audit log: such as how the user's identity was checked, and the support ticket. 1–1000 characters |
+
+**Responses**
+
+- `204`: Two-step verification is off for the user.
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN`: the caller isn't staff with `users.manage`, the user is staff and the caller isn't a super admin, or the user is the caller. `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: The path or the record doesn't exist: `NOT_FOUND`.
+- `409`: The user's two-step verification is off already: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Schemas
 
 The named shapes the endpoints above link to.
@@ -1624,6 +1667,32 @@ The named shapes the endpoints above link to.
 | `reason` | string \| null | yes |  |
 | `details` | object \| null | yes | Anything else recorded, such as what changed. |
 | `ipAddress` | string \| null | yes |  |
+
+<a id="schema-category"></a>
+
+### Category
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | A slug, such as `software-development`. Jobs and search filters use it. |
+| `name` | string | yes |  |
+
+<a id="schema-categorylist"></a>
+
+### CategoryList
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [Category](#schema-category)[] | yes | Every category by name, with Other last. |
+
+<a id="schema-city"></a>
+
+### City
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | Its state's id, a hyphen and a slug, such as `NG-LA-ikeja`. |
+| `name` | string | yes |  |
 
 <a id="schema-createagencyclient"></a>
 
@@ -1778,6 +1847,14 @@ One of, option 2:
 | `answeredAt` | string (date-time) \| null | yes | When it was approved, rejected or cancelled. |
 | `createdAt` | string (date-time) | yes |  |
 
+<a id="schema-locationlist"></a>
+
+### LocationList
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [State](#schema-state)[] | yes | Every state by name, each with its cities. |
+
 <a id="schema-me"></a>
 
 ### Me
@@ -1922,6 +1999,22 @@ One of, option 2:
 | `expiresIn` | `900` | yes | Seconds until the access token expires. |
 | `user` | [Me](#schema-me) | yes |  |
 
+<a id="schema-skilllist"></a>
+
+### SkillList
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [SkillSuggestion](#schema-skillsuggestion)[] | yes | Every suggestion by name. |
+
+<a id="schema-skillsuggestion"></a>
+
+### SkillSuggestion
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string | yes |  |
+
 <a id="schema-staffme"></a>
 
 ### StaffMe
@@ -1934,6 +2027,17 @@ One of, option 2:
 | `role.id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `role.name` | string | yes |  |
 | `permissions` | [Permission](#schema-permission)[] | yes | What this staff member may do. Show only the tools these allow. |
+
+<a id="schema-state"></a>
+
+### State
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | The state's ISO 3166-2 code, such as `NG-LA` for Lagos or `NG-FC` for Abuja (FCT). |
+| `countryCode` | string | yes | ISO 3166-1 alpha-2, such as `NG`. |
+| `name` | string | yes |  |
+| `cities` | [City](#schema-city)[] | yes | Its capital and main towns, and for Lagos and Abuja their areas, by name. |
 
 <a id="schema-transferownership"></a>
 

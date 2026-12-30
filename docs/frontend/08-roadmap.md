@@ -16,7 +16,7 @@ Leads, admins and owners create jobs; team members can't.
 - `GET …/jobs` (with filters), `GET` and `PATCH …/jobs/{jobId}`, `DELETE` (drafts only).
 - Fields include: title, description, category, location (Nigerian state and city) and remote or hybrid work, employment type and level, must-have and nice-to-have requirements, skills (free tags, up to 30), pay (a minimum and maximum in whole units of a currency, naira by default, per hour, day, week, month or year, and whether to show it), apply mode (on AI Recruiter, an external `https` link, or private: not listed), and for agencies a client (or none).
 - Each job has a lead who runs it. The owner and admins see every job; a lead sees the jobs they lead.
-- Lists for forms: `GET /v1/meta/categories`, `/v1/meta/locations` (Nigeria's 36 states and the FCT with their main cities), `/v1/meta/skills` (suggestions while typing). Public, and they rarely change: cache them.
+- **Built already:** the lists for forms, `GET /v1/meta/categories`, `/v1/meta/locations` (Nigeria's 36 states and the FCT, each with its main towns, and areas of Lagos and Abuja) and `/v1/meta/skills` (suggestions while typing; skills on jobs can be any name). Public, and cached for an hour. See [Lists](api-reference.md#lists).
 
 ### 18. Questions, stages and the job team
 

@@ -22,7 +22,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Categories, skills and Nigerian locations, and their lists | Planned | |
+| 1. Categories, skills and Nigerian locations, and their lists | Done | `GET /v1/meta/categories`, `/locations` and `/skills` in `services/meta.service.ts`: public, cached for an hour, 300 a minute per IP address. Migration `add_categories_locations_skills` creates and fills `Category` (38, with slug ids such as `domestic-work`), `Location` (the 37 states by ISO 3166-2 code, such as `NG-LA`, and 211 cities and areas, such as `NG-LA-ikeja`; a check keeps it to two levels) and `Skill` (223 suggestions); names are unique in any case. Sorted in code, so the order doesn't depend on the database's collation. Tests: `test/meta.test.ts`. |
 | 2. Creating a draft: the job and every field | Planned | |
 | 3. Reading, listing and editing jobs | Planned | |
 | 4. Deleting drafts; clients in use; a departing lead's jobs | Planned | |

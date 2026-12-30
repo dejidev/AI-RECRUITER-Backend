@@ -6,6 +6,7 @@ import { clientsRouter } from "./clients.routes.js";
 import { docsRouter } from "./docs.routes.js";
 import { accountJoinRequestsRouter, myJoinRequestsRouter } from "./join-requests.routes.js";
 import { meRouter } from "./me.routes.js";
+import { metaRouter } from "./meta.routes.js";
 import { pipelineTemplateRouter } from "./pipeline-template.routes.js";
 import { invitationsRouter, teamRouter } from "./team.routes.js";
 
@@ -18,6 +19,7 @@ export const v1Router = Router();
 v1Router.use(docsRouter);
 v1Router.use("/auth", authRouter);
 v1Router.use("/me", meRouter);
+v1Router.use("/meta", metaRouter);
 v1Router.use("/accounts", accountsRouter);
 v1Router.use("/accounts/:accountId", teamRouter);
 v1Router.use("/accounts/:accountId/join-requests", accountJoinRequestsRouter);

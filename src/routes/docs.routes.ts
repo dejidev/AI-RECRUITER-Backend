@@ -9,6 +9,7 @@ import { accountsPaths } from "./accounts.routes.js";
 import { adminPaths } from "./admin.routes.js";
 import { authPaths } from "./auth.routes.js";
 import { mePaths } from "./me.routes.js";
+import { metaPaths } from "./meta.routes.js";
 import { clientPaths } from "./clients.routes.js";
 import { joinRequestPaths } from "./join-requests.routes.js";
 import { pipelineTemplatePaths } from "./pipeline-template.routes.js";
@@ -59,11 +60,13 @@ export const openApiDocument = createDocument({
     { name: "Auth", description: "Signing up, in and out." },
     { name: "Me", description: "The signed-in user's own account." },
     { name: "Hiring accounts", description: "Companies, agencies and individuals that hire, and their members." },
+    { name: "Team", description: "Members, roles, invitations, leaving and transferring ownership." },
     { name: "Join requests", description: "Asking to join a company or agency, and answering." },
     { name: "Agency clients", description: "The companies an agency hires for." },
+    { name: "Lists", description: "Categories, locations and skill names for job forms and search filters." },
     { name: "Admin", description: "Tools for platform staff. Each needs a staff permission." },
   ],
-  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...adminPaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...metaPaths, ...adminPaths },
   components: {
     securitySchemes: {
       bearerAuth: {

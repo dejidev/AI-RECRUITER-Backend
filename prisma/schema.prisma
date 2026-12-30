@@ -516,3 +516,40 @@ model AgencyClient {
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
 }
+
+// ---------------------------------------------------------------------------
+// Jobs (milestone 17). The lists that job forms and search filters use are filled by
+// migrations, so every database has the same rows and ids; staff edit them from milestone 36.
+// Their ids are readable keys rather than UUIDs, so links and saved filters can use them.
+
+/// A job category, covering domestic and blue-collar work as well as office roles.
+model Category {
+  /// A slug, such as `software-development`.
+  id   String @id
+  /// Unique in any case.
+  name String
+}
+
+/// A state, or a city or area within one. Two levels: a state has no parent; a city's parent
+/// is its state.
+model Location {
+  /// A state's ISO 3166-2 code, such as `NG-LA`; a city's is its state's code and a slug,
+  /// such as `NG-LA-ikeja`.
+  id          String     @id
+  /// ISO 3166-1 alpha-2, such as `NG`: adding a country is adding rows.
+  countryCode String
+  parentId    String?
+  parent      Location?  @relation("LocationCities", fields: [parentId], references: [id], onDelete: Restrict)
+  cities      Location[] @relation("LocationCities")
+  /// Unique in any case among a country's states, and among a state's cities.
+  name        String
+
+  @@index([parentId])
+}
+
+/// A skill name to suggest while typing. Jobs and seekers keep skills as free tags, so this
+/// only helps people spell them the same way.
+model Skill {
+  /// Unique in any case.
+  name String @id
+}
