@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { db } from "../src/lib/db.js";
-import { dateInLagos, jobBody } from "../src/schemas/jobs.schema.js";
+import { dateInLagos, jobBody, jobListBody } from "../src/schemas/jobs.schema.js";
 import { call, startApi, testEmails, type Reply } from "./api.js";
 import { ownerWithCompany, signedInMember } from "./team.js";
 
@@ -217,4 +217,97 @@ test("the database keeps a job's rules: its lead, its client, its lists and its 
   // Deleting a whole account still takes its jobs, members and clients with it.
   await db.hiringAccount.delete({ where: { id: agency.accountId } });
   assert.equal(await db.job.count({ where: { id: agencyJob.id } }), 0);
+});
+
+test("leads see and edit the jobs they lead; the owner and admins see, edit and hand on every job", async () => {
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const admin = await signedInMember(api.base, emails, accountId, "admin");
+  const leadA = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const leadB = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+  const create = async (token: string, title: string) => {
+    const res = await call(api.base, jobsPath(accountId), { token, body: { title } });
+    assert.equal(res.status, 201);
+    return res.body.id as string;
+  };
+  const jobA = await create(leadA.accessToken, "Accountant");
+  const jobB = await create(leadB.accessToken, "Driver");
+  const jobOwner = await create(owner.accessToken, "Office manager");
+  const titles = async (token: string, query = "") => {
+    const res = await call(api.base, `${jobsPath(accountId)}${query}`, { token });
+    assert.equal(res.status, 200);
+    return jobListBody.parse(res.body).data.map((j) => j.title);
+  };
+
+  assert.deepEqual(await titles(owner.accessToken), ["Office manager", "Driver", "Accountant"], "newest first");
+  assert.deepEqual(await titles(admin.accessToken), ["Office manager", "Driver", "Accountant"]);
+  assert.deepEqual(await titles(leadA.accessToken), ["Accountant"], "a lead sees the jobs they lead");
+  assert.deepEqual(await titles(member.accessToken), [], "team members aren't on any job yet");
+  assert.deepEqual(await titles(owner.accessToken, `?leadId=${leadB.membershipId}`), ["Driver"]);
+  assert.deepEqual(await titles(owner.accessToken, "?status=published"), []);
+  const first = await call(api.base, `${jobsPath(accountId)}?limit=2`, { token: owner.accessToken });
+  assert.equal(first.body.data.length, 2);
+  const second = await call(api.base, `${jobsPath(accountId)}?limit=2&cursor=${first.body.nextCursor}`, { token: owner.accessToken });
+  assert.deepEqual(second.body.data.map((j: { id: string }) => j.id), [jobA]);
+  assert.equal(second.body.nextCursor, null);
+  assert.equal("description" in first.body.data[0], false, "lists leave out the long fields");
+
+  const path = (jobId: string) => `${jobsPath(accountId)}/${jobId}`;
+  assert.equal((await call(api.base, path(jobA), { token: leadA.accessToken })).status, 200);
+  assert.equal((await call(api.base, path(jobA), { token: admin.accessToken })).status, 200);
+  assert.equal((await call(api.base, path(jobA), { token: leadB.accessToken })).status, 404, "another lead's job");
+  assert.equal((await call(api.base, path(jobOwner), { token: member.accessToken })).status, 404);
+  assert.equal((await call(api.base, path(A_V7_ID), { token: owner.accessToken })).status, 404);
+  assert.equal((await call(api.base, path("not-an-id"), { token: owner.accessToken })).status, 400);
+
+  // Only the fields sent change; null clears; a list replaces the old one.
+  const edit = (token: string, jobId: string, body: Record<string, unknown>) => call(api.base, path(jobId), { token, method: "PATCH", body });
+  const filled = await edit(leadA.accessToken, jobA, {
+    categoryId: "accounting-finance",
+    locationIds: ["NG-OY-ibadan", "NG-LA"],
+    description: "Keep our books.",
+    skills: ["Bookkeeping", "Sage"],
+    payMin: 300_000,
+    payMax: 400_000,
+    payPeriod: "month",
+  });
+  assert.equal(filled.status, 200);
+  assert.equal(filled.body.title, "Accountant", "kept");
+  assert.deepEqual(filled.body.locations.map((l: { id: string }) => l.id), ["NG-LA", "NG-OY-ibadan"]);
+  const changed = await edit(leadA.accessToken, jobA, { title: "Senior accountant", categoryId: null, description: null, locationIds: ["NG-FC"], skills: [] });
+  assert.equal(changed.status, 200);
+  const job = jobBody.parse(changed.body);
+  assert.equal(job.title, "Senior accountant");
+  assert.equal(job.category, null);
+  assert.equal(job.description, null);
+  assert.deepEqual(job.locations, [{ id: "NG-FC", name: "Abuja (FCT)", state: null }]);
+  assert.deepEqual(job.skills, []);
+  assert.deepEqual([job.payMin, job.payMax, job.payPeriod], [300_000, 400_000, "month"], "untouched");
+  assert.equal((await edit(leadA.accessToken, jobA, { payMin: 500_000 })).status, 400, "pay stays in order with what's saved");
+
+  // Changing what other fields depend on clears them, unless they're sent too.
+  const remote = await edit(leadA.accessToken, jobA, { workArrangement: "remote", remoteCountries: ["NG", "GH"] });
+  assert.deepEqual(remote.body.remoteCountries, ["NG", "GH"]);
+  const onSite = await edit(leadA.accessToken, jobA, { workArrangement: "on_site" });
+  assert.deepEqual(onSite.body.remoteCountries, []);
+  const both = await edit(leadA.accessToken, jobA, { workArrangement: "on_site", remoteCountries: ["NG"] });
+  assert.equal(both.status, 400);
+  assert.equal(fieldOf(both), "remoteCountries");
+  const external = await edit(leadA.accessToken, jobA, { applyMode: "external", externalUrl: "https://jobs.example.ng/9" });
+  assert.equal(external.body.externalUrl, "https://jobs.example.ng/9");
+  const back = await edit(leadA.accessToken, jobA, { applyMode: "on_platform" });
+  assert.equal(back.body.externalUrl, null);
+  assert.equal(fieldOf(await edit(leadA.accessToken, jobA, { externalUrl: "https://jobs.example.ng/9" })), "externalUrl");
+
+  // Who may edit, and hand the job on.
+  assert.equal((await edit(leadB.accessToken, jobA, { title: "Mine now" })).status, 404, "another lead's job");
+  assert.equal((await edit(member.accessToken, jobA, { title: "Mine now" })).status, 403);
+  assert.equal((await edit(leadA.accessToken, jobA, { leadId: leadB.membershipId })).status, 403, "a lead can't hand a job on");
+  assert.equal(fieldOf(await edit(admin.accessToken, jobA, { leadId: member.membershipId })), "leadId");
+  const handed = await edit(admin.accessToken, jobA, { leadId: leadB.membershipId });
+  assert.equal(handed.status, 200);
+  assert.equal(handed.body.lead.memberId, leadB.membershipId);
+  assert.equal((await call(api.base, path(jobA), { token: leadA.accessToken })).status, 404, "the old lead no longer sees it");
+  assert.deepEqual(await titles(leadB.accessToken), ["Driver", "Senior accountant"], "the new lead does");
+  assert.equal((await call(api.base, path(jobB), { token: leadA.accessToken })).status, 404);
 });

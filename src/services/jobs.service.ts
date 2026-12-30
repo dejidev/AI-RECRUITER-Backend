@@ -2,12 +2,14 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { can } from "../lib/account-permissions.js";
 import { db } from "../lib/db.js";
 import { fieldError, HttpError } from "../lib/http.js";
+import { pageArgs, toPage } from "../lib/pagination.js";
 import type { AccountAccess } from "../middleware/account.js";
-import type { CreateJobInput } from "../schemas/jobs.schema.js";
+import type { CreateJobInput, JobListQuery, UpdateJobInput } from "../schemas/jobs.schema.js";
 
 /*
  * Jobs. Leads and above create them; each has a lead who runs it. The owner and admins see
  * and edit every job and choose its lead; a lead hiring manager runs the jobs they lead.
+ * Team members see the jobs they're put on, from milestone 18.
  */
 
 const jobInclude = {
@@ -19,12 +21,38 @@ const jobInclude = {
 
 type JobRow = Prisma.JobGetPayload<{ include: typeof jobInclude }>;
 
+/** What lists show: a few fields, without the long ones. */
+const summarySelect = {
+  id: true,
+  status: true,
+  title: true,
+  employmentType: true,
+  workArrangement: true,
+  deadline: true,
+  openings: true,
+  applyMode: true,
+  createdAt: true,
+  updatedAt: true,
+  ...jobInclude,
+} satisfies Prisma.JobSelect;
+
+type SummaryRow = Prisma.JobGetPayload<{ select: typeof summarySelect }>;
+
 const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
-function jobView(job: JobRow) {
-  const locations = job.locations
+/** By state, then city: a state comes before its cities. */
+function locationsView(rows: JobRow["locations"]) {
+  return rows
     .map(({ location }) => ({ id: location.id, name: location.name, state: location.parent }))
-    .sort((a, b) => collator.compare(a.state?.name ?? a.name, b.state?.name ?? b.name) || (a.state ? 1 : 0) - (b.state ? 1 : 0) || collator.compare(a.name, b.name));
+    .sort(
+      (a, b) =>
+        collator.compare(a.state?.name ?? a.name, b.state?.name ?? b.name) ||
+        (a.state ? 1 : 0) - (b.state ? 1 : 0) ||
+        collator.compare(a.name, b.name),
+    );
+}
+
+function summaryView(job: SummaryRow) {
   return {
     id: job.id,
     status: job.status,
@@ -34,7 +62,26 @@ function jobView(job: JobRow) {
     category: job.category,
     employmentType: job.employmentType,
     workArrangement: job.workArrangement,
-    locations,
+    locations: locationsView(job.locations),
+    deadline: job.deadline?.toISOString().slice(0, 10) ?? null,
+    openings: job.openings,
+    applyMode: job.applyMode,
+    createdAt: job.createdAt.toISOString(),
+    updatedAt: job.updatedAt.toISOString(),
+  };
+}
+
+function jobView(job: JobRow) {
+  return {
+    id: job.id,
+    status: job.status,
+    title: job.title,
+    lead: { memberId: job.lead.id, name: job.lead.user.name },
+    client: job.client,
+    category: job.category,
+    employmentType: job.employmentType,
+    workArrangement: job.workArrangement,
+    locations: locationsView(job.locations),
     remoteCountries: job.remoteCountries,
     remoteTimeZones: job.remoteTimeZones,
     seniority: job.seniority,
@@ -134,7 +181,7 @@ export async function createJob(access: AccountAccess, input: CreateJobInput) {
   const job = await db.job.create({
     data: {
       ...fields,
-      deadline: fields.deadline ? new Date(`${fields.deadline}T00:00:00Z`) : fields.deadline,
+      deadline: fields.deadline === undefined ? undefined : dayToDate(fields.deadline),
       accountId: access.account.id,
       leadId: lead,
       clientId: clientId ?? null,
@@ -144,4 +191,87 @@ export async function createJob(access: AccountAccess, input: CreateJobInput) {
     include: jobInclude,
   });
   return jobView(job);
+}
+
+/**
+ * The jobs the caller may see: every job for the owner and admins, the jobs a lead hiring
+ * manager leads, and none for team members until milestone 18 puts them on jobs.
+ */
+function visibleTo(access: AccountAccess): Prisma.JobWhereInput {
+  const inAccount = { accountId: access.account.id };
+  if (can(access.role, "jobs.manage-all")) return inAccount;
+  if (can(access.role, "jobs.create")) return { ...inAccount, leadId: access.membershipId };
+  return { ...inAccount, id: { in: [] } };
+}
+
+/** A job the caller may see. Any other is a 404, as if it didn't exist. */
+async function findJob(access: AccountAccess, jobId: string) {
+  const job = await db.job.findFirst({ where: { AND: [visibleTo(access), { id: jobId }] }, include: jobInclude });
+  if (!job) throw new HttpError(404, "Job not found");
+  return job;
+}
+
+export async function getJob(access: AccountAccess, jobId: string) {
+  return jobView(await findJob(access, jobId));
+}
+
+/** A page of the jobs the caller may see, newest first. */
+export async function listJobs(access: AccountAccess, query: JobListQuery) {
+  const filters: Prisma.JobWhereInput = {
+    ...(query.status && { status: query.status }),
+    ...(query.leadId && { leadId: query.leadId }),
+    ...(query.clientId && { clientId: query.clientId }),
+  };
+  const rows = await db.job.findMany({ ...pageArgs(query, { AND: [visibleTo(access), filters] }), select: summarySelect });
+  const page = toPage(rows, query);
+  return { data: page.data.map(summaryView), nextCursor: page.nextCursor };
+}
+
+/**
+ * Changes the fields sent. A list replaces the old one. Changing what other fields depend on
+ * clears them unless they're sent too: an on-site job has no remote limits, and only external
+ * jobs have a link.
+ */
+export async function updateJob(access: AccountAccess, jobId: string, input: UpdateJobInput) {
+  const job = await findJob(access, jobId);
+  const { leadId, clientId, categoryId, locationIds, ...fields } = input;
+
+  const workArrangement = fields.workArrangement === undefined ? job.workArrangement : fields.workArrangement;
+  if (fields.workArrangement !== undefined && workArrangement !== "remote" && workArrangement !== "hybrid") {
+    fields.remoteCountries ??= [];
+    fields.remoteTimeZones ??= [];
+  }
+  const applyMode = fields.applyMode ?? job.applyMode;
+  if (fields.applyMode !== undefined && applyMode !== "external" && fields.externalUrl === undefined) fields.externalUrl = null;
+
+  checkCombined({
+    workArrangement,
+    remoteCountries: fields.remoteCountries ?? job.remoteCountries,
+    remoteTimeZones: fields.remoteTimeZones ?? job.remoteTimeZones,
+    applyMode,
+    externalUrl: fields.externalUrl === undefined ? job.externalUrl : fields.externalUrl,
+    payMin: fields.payMin === undefined ? job.payMin : fields.payMin,
+    payMax: fields.payMax === undefined ? job.payMax : fields.payMax,
+  });
+  const lead = leadId === undefined || leadId === job.leadId ? job.leadId : await chooseLead(access, leadId);
+  await checkReferences(access, { clientId, categoryId, locationIds });
+
+  const updated = await db.job.update({
+    where: { id: job.id },
+    data: {
+      ...fields,
+      ...(fields.deadline !== undefined && { deadline: dayToDate(fields.deadline) }),
+      leadId: lead,
+      ...(clientId !== undefined && { clientId }),
+      ...(categoryId !== undefined && { categoryId }),
+      ...(locationIds && { locations: { deleteMany: {}, create: locationIds.map((locationId) => ({ locationId })) } }),
+    },
+    include: jobInclude,
+  });
+  return jobView(updated);
+}
+
+/** A YYYY-MM-DD day as the Date Prisma stores in a date column. */
+function dayToDate(day: string | null) {
+  return day === null ? null : new Date(`${day}T00:00:00Z`);
 }

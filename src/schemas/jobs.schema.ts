@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pageBody, pageQuery } from "../lib/pagination.js";
 import { accountParams } from "./accounts.schema.js";
 import { id } from "./common.schema.js";
 
@@ -173,6 +174,20 @@ export const createJobBody = z.strictObject(jobFields).meta({
 });
 export type CreateJobInput = z.infer<typeof createJobBody>;
 
+export const updateJobBody = z.strictObject({ ...jobFields, title: jobFields.title.optional() }).meta({
+  id: "UpdateJob",
+  description:
+    "Only the fields sent change. `null` clears an optional field, and a list replaces the old one (`[]` empties it). Changing `workArrangement` to `on_site` clears the remote limits, and changing `applyMode` from `external` clears `externalUrl`, unless they're sent too.",
+});
+export type UpdateJobInput = z.infer<typeof updateJobBody>;
+
+export const jobListQuery = pageQuery.extend({
+  status: z.enum(JOB_STATUSES).optional().meta({ description: "Only jobs in this state." }),
+  leadId: id.optional().meta({ description: "Only jobs this member leads (a membership id)." }),
+  clientId: id.optional().meta({ description: "Only an agency's jobs for this client." }),
+});
+export type JobListQuery = z.infer<typeof jobListQuery>;
+
 const nameRef = z.strictObject({ id: z.string(), name: z.string() });
 
 export const jobBody = z
@@ -227,3 +242,24 @@ export const jobBody = z
     updatedAt: z.iso.datetime(),
   })
   .meta({ id: "Job" });
+
+export const jobSummaryBody = jobBody
+  .pick({
+    id: true,
+    status: true,
+    title: true,
+    lead: true,
+    client: true,
+    category: true,
+    employmentType: true,
+    workArrangement: true,
+    locations: true,
+    deadline: true,
+    openings: true,
+    applyMode: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .meta({ id: "JobSummary", description: "What a list of jobs shows. `GET` one job for every field." });
+
+export const jobListBody = pageBody(jobSummaryBody);
