@@ -1574,6 +1574,29 @@ For the owner and admins, and the lead hiring manager who leads it. Only the fie
 - `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `DELETE /v1/accounts/{accountId}/jobs/{jobId}`
+
+**Delete a draft** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads it. Only drafts can be deleted; published jobs are closed instead, so their applications and history stay.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `204`: Deleted.
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and a job's lead edit it), or a lead hiring manager handing the job to another lead: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: The job isn't a draft: close it instead. `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.

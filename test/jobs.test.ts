@@ -311,3 +311,81 @@ test("leads see and edit the jobs they lead; the owner and admins see, edit and 
   assert.deepEqual(await titles(leadB.accessToken), ["Driver", "Senior accountant"], "the new lead does");
   assert.equal((await call(api.base, path(jobB), { token: leadA.accessToken })).status, 404);
 });
+
+test("only drafts are deleted, a client that jobs name stays, and a departing lead's jobs pass on", async () => {
+  const { owner } = await ownerWithCompany(api.base, emails, accountIds);
+  const { accountId, clientId } = await agencyWithClient(owner);
+  const ownerId = (await db.membership.findFirstOrThrow({ where: { accountId, role: "owner" } })).id;
+  const admin = await signedInMember(api.base, emails, accountId, "admin");
+  const [leadA, leadB, leadC, leadD] = [
+    await signedInMember(api.base, emails, accountId, "lead_hiring_manager"),
+    await signedInMember(api.base, emails, accountId, "lead_hiring_manager"),
+    await signedInMember(api.base, emails, accountId, "lead_hiring_manager"),
+    await signedInMember(api.base, emails, accountId, "lead_hiring_manager"),
+  ];
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+  const create = async (token: string, body: Record<string, unknown>) => {
+    const res = await call(api.base, jobsPath(accountId), { token, body });
+    assert.equal(res.status, 201);
+    return res.body.id as string;
+  };
+  const path = (jobId: string) => `${jobsPath(accountId)}/${jobId}`;
+  const leadOf = async (jobId: string) => (await db.job.findUniqueOrThrow({ where: { id: jobId } })).leadId;
+
+  // Deleting: drafts only, by the people who may edit the job.
+  const draft = await create(leadA.accessToken, { title: "Temporary draft" });
+  assert.equal((await call(api.base, path(draft), { token: leadB.accessToken, method: "DELETE" })).status, 404);
+  assert.equal((await call(api.base, path(draft), { token: member.accessToken, method: "DELETE" })).status, 403);
+  assert.equal((await call(api.base, path(draft), { token: leadA.accessToken, method: "DELETE" })).status, 204);
+  assert.equal((await call(api.base, path(draft), { token: leadA.accessToken })).status, 404);
+  const live = await create(owner.accessToken, { title: "Live job" });
+  await db.job.update({ where: { id: live }, data: { status: "published" } });
+  const notDraft = await call(api.base, path(live), { token: owner.accessToken, method: "DELETE" });
+  assert.equal(notDraft.status, 409);
+  assert.match(notDraft.body.error.message, /Only drafts/);
+
+  // A client that jobs name can't be deleted until no job names it.
+  const forClient = await create(admin.accessToken, { title: "Client job", clientId });
+  const clientPath = `/v1/accounts/${accountId}/clients/${clientId}`;
+  const inUse = await call(api.base, clientPath, { token: owner.accessToken, method: "DELETE" });
+  assert.equal(inUse.status, 409);
+  assert.match(inUse.body.error.message, /A job names this client/);
+  await call(api.base, path(forClient), { token: admin.accessToken, method: "PATCH", body: { clientId: null } });
+  await db.job.update({ where: { id: live }, data: { clientId: null } });
+  assert.equal((await call(api.base, clientPath, { token: owner.accessToken, method: "DELETE" })).status, 204);
+
+  // A removed lead's jobs pass to whoever removed them.
+  const jobA = await create(leadA.accessToken, { title: "Led by A" });
+  const removed = await call(api.base, `/v1/accounts/${accountId}/members/${leadA.membershipId}`, { token: admin.accessToken, method: "DELETE" });
+  assert.equal(removed.status, 204);
+  assert.equal(await leadOf(jobA), admin.membershipId);
+
+  // A lead who leaves passes their jobs to the owner.
+  const jobB = await create(leadB.accessToken, { title: "Led by B" });
+  assert.equal((await call(api.base, `/v1/accounts/${accountId}/leave`, { token: leadB.accessToken, method: "POST" })).status, 204);
+  assert.equal(await leadOf(jobB), ownerId);
+
+  // A lead who becomes a team member passes their jobs to whoever changed the role.
+  const jobC = await create(leadC.accessToken, { title: "Led by C" });
+  const demoted = await call(api.base, `/v1/accounts/${accountId}/members/${leadC.membershipId}`, {
+    token: owner.accessToken,
+    method: "PATCH",
+    body: { role: "team_member" },
+  });
+  assert.equal(demoted.status, 200);
+  assert.equal(await leadOf(jobC), ownerId);
+  assert.equal((await call(api.base, path(jobC), { token: leadC.accessToken })).status, 404, "they no longer see it");
+
+  // Another role that can lead keeps the jobs, untouched.
+  const jobD = await create(leadD.accessToken, { title: "Led by D" });
+  const before = (await db.job.findUniqueOrThrow({ where: { id: jobD } })).updatedAt;
+  const promoted = await call(api.base, `/v1/accounts/${accountId}/members/${leadD.membershipId}`, {
+    token: owner.accessToken,
+    method: "PATCH",
+    body: { role: "admin" },
+  });
+  assert.equal(promoted.status, 200);
+  const after = await db.job.findUniqueOrThrow({ where: { id: jobD } });
+  assert.equal(after.leadId, leadD.membershipId);
+  assert.deepEqual(after.updatedAt, before);
+});

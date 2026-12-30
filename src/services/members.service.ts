@@ -9,6 +9,7 @@ import { verifyPassword } from "../lib/password.js";
 import { queueEmail, sendJob } from "../lib/queue.js";
 import type { AccountAccess } from "../middleware/account.js";
 import type { TransferOwnershipInput, UpdateMemberInput } from "../schemas/team.schema.js";
+import { passJobs } from "./jobs.service.js";
 import type { EmailOutcome } from "./account-emails.service.js";
 import { MAX_OWNED_ACCOUNTS } from "./accounts.service.js";
 
@@ -66,7 +67,8 @@ export function cancelInvitationsBeyond(membershipId: string, role: AccountRole)
 
 /**
  * Changes a member's role (to one below the caller's) or the lead a team member reports to.
- * Pending invitations they could no longer send are cancelled.
+ * Pending invitations they could no longer send are cancelled. Team members don't lead jobs,
+ * so a lead who becomes one passes their jobs to the caller.
  */
 export async function updateMember(access: AccountAccess, memberId: string, input: UpdateMemberInput) {
   const target = await manageableMember(access, memberId);
@@ -83,7 +85,8 @@ export async function updateMember(access: AccountAccess, memberId: string, inpu
     });
     if (!lead) throw fieldError("leadId", "must be a lead hiring manager in this account");
   }
-  const [updated] = await db.$transaction([
+  const [, updated] = await db.$transaction([
+    passJobs(target.id, role === "team_member" ? access.membershipId : target.id),
     db.membership.update({ where: { id: target.id }, data: { role, leadId }, include: withUser }),
     cancelInvitationsBeyond(target.id, role),
   ]);
@@ -93,19 +96,23 @@ export async function updateMember(access: AccountAccess, memberId: string, inpu
 /**
  * Removes a member: they lose access at once, as every request reads the membership. Their
  * invitations go with them, and their team members stay, without a lead (the database
- * does both).
+ * does both). The jobs they lead pass to whoever removed them.
  */
 export async function removeMember(access: AccountAccess, memberId: string) {
   const target = await manageableMember(access, memberId);
-  await db.membership.delete({ where: { id: target.id } });
+  await db.$transaction([passJobs(target.id, access.membershipId), db.membership.delete({ where: { id: target.id } })]);
 }
 
-/** Leaves the account. The owner transfers ownership first: an account always has one. */
+/**
+ * Leaves the account. The owner transfers ownership first: an account always has one. The
+ * jobs the member leads pass to the owner.
+ */
 export async function leaveAccount(access: AccountAccess) {
   if (access.role === "owner") {
     throw new HttpError(409, "Transfer ownership to another member before leaving: a hiring account always has an owner");
   }
-  await db.membership.delete({ where: { id: access.membershipId } });
+  const owner = await db.membership.findFirstOrThrow({ where: { accountId: access.account.id, role: "owner" }, select: { id: true } });
+  await db.$transaction([passJobs(access.membershipId, owner.id), db.membership.delete({ where: { id: access.membershipId } })]);
 }
 
 /**

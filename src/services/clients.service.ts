@@ -5,8 +5,8 @@ import type { AccountAccess } from "../middleware/account.js";
 import type { CreateClientInput, UpdateClientInput } from "../schemas/clients.schema.js";
 
 /*
- * An agency's clients: the companies it hires for. Jobs will name one (milestone 17), and
- * listings show its name or "Confidential client".
+ * An agency's clients: the companies it hires for. A job names one or none, and listings show
+ * its name or "Confidential client". A client that jobs name can't be deleted.
  */
 
 export const MAX_CLIENTS = 500;
@@ -72,5 +72,15 @@ export async function updateClient(access: AccountAccess, clientId: string, inpu
 
 export async function deleteClient(access: AccountAccess, clientId: string) {
   const client = await findClient(access, clientId);
-  await db.agencyClient.delete({ where: { id: client.id } });
+  const inUse = (jobs: number) =>
+    new HttpError(409, `${jobs === 1 ? "A job names" : `${jobs} jobs name`} this client: give ${jobs === 1 ? "it" : "them"} another client, or none, first`);
+  const jobs = await db.job.count({ where: { clientId: client.id } });
+  if (jobs > 0) throw inUse(jobs);
+  try {
+    await db.agencyClient.delete({ where: { id: client.id } });
+  } catch (err) {
+    // A job named it in the meantime: the database refuses.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") throw inUse(1);
+    throw err;
+  }
 }

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { ZodOpenApiPathsObject } from "zod-openapi";
 import * as jobs from "../controllers/jobs.controller.js";
-import { errorResponse, errorResponses, jsonResponse } from "../lib/openapi.js";
+import { errorResponse, errorResponses, jsonResponse, requestIdHeaders } from "../lib/openapi.js";
 import { requireAccountPermission } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { accountParams } from "../schemas/accounts.schema.js";
@@ -15,6 +15,7 @@ jobsRouter.get("/", requireAuth, requireAccountPermission("account.read"), jobs.
 jobsRouter.post("/", requireAuth, requireAccountPermission("jobs.create"), jobs.createJob);
 jobsRouter.get("/:jobId", requireAuth, requireAccountPermission("account.read"), jobs.getJob);
 jobsRouter.patch("/:jobId", requireAuth, requireAccountPermission("jobs.create"), jobs.updateJob);
+jobsRouter.delete("/:jobId", requireAuth, requireAccountPermission("jobs.create"), jobs.deleteJob);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
 const tags = ["Jobs"];
@@ -104,6 +105,23 @@ export const jobPaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotEdit,
         404: jobNotFound,
+        500: errorResponses.internalError,
+      },
+    },
+    delete: {
+      tags,
+      summary: "Delete a draft",
+      description:
+        "For the owner and admins, and the lead hiring manager who leads it. Only drafts can be deleted; published jobs are closed instead, so their applications and history stay.",
+      ...signedIn,
+      requestParams: { path: jobParams },
+      responses: {
+        204: { description: "Deleted.", headers: requestIdHeaders },
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: cannotEdit,
+        404: jobNotFound,
+        409: errorResponse("NotADraft", "The job isn't a draft: close it instead. `CONFLICT`."),
         500: errorResponses.internalError,
       },
     },

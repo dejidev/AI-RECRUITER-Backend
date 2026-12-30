@@ -275,3 +275,22 @@ export async function updateJob(access: AccountAccess, jobId: string, input: Upd
 function dayToDate(day: string | null) {
   return day === null ? null : new Date(`${day}T00:00:00Z`);
 }
+
+/** Deletes a draft. Published jobs are closed instead (milestone 19), so their history stays. */
+export async function deleteJob(access: AccountAccess, jobId: string) {
+  const job = await findJob(access, jobId);
+  const notDraft = new HttpError(409, "Only drafts can be deleted: close a published job instead");
+  if (job.status !== "draft") throw notDraft;
+  const { count } = await db.job.deleteMany({ where: { id: job.id, status: "draft" } });
+  if (count === 0) throw notDraft;
+}
+
+/**
+ * Passes every job one member leads to another, who must be able to lead jobs (the database
+ * checks). For a transaction, before the member leaves, is removed or becomes a team member:
+ * the database refuses those while they lead jobs.
+ */
+export function passJobs(fromMembershipId: string, toMembershipId: string) {
+  // Nothing to pass when they're the same member, such as a role change that keeps them a lead.
+  return db.job.updateMany({ where: { leadId: fromMembershipId, NOT: { leadId: toMembershipId } }, data: { leadId: toMembershipId } });
+}
