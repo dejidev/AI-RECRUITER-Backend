@@ -364,6 +364,7 @@ model HiringAccount {
   domainVerifications DomainVerification[]
   joinRequests        JoinRequest[]
   clients             AgencyClient[]
+  jobs                Job[]
 
   @@index([domain])
 }
@@ -391,6 +392,7 @@ model Membership {
   team              Membership[]  @relation("Leads")
   invitationsSent   Invitation[]  @relation("InvitationsSent")
   invitationsAsLead Invitation[]  @relation("InvitationLead")
+  jobsLed           Job[]         @relation("JobLead")
   createdAt         DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
 
@@ -513,6 +515,7 @@ model AgencyClient {
   about        String?
   /// Listings show "Confidential client" instead of the name, website and description.
   confidential Boolean       @default(false)
+  jobs         Job[]
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
 }
@@ -528,6 +531,7 @@ model Category {
   id   String @id
   /// Unique in any case.
   name String
+  jobs Job[]
 }
 
 /// A state, or a city or area within one. Two levels: a state has no parent; a city's parent
@@ -535,14 +539,15 @@ model Category {
 model Location {
   /// A state's ISO 3166-2 code, such as `NG-LA`; a city's is its state's code and a slug,
   /// such as `NG-LA-ikeja`.
-  id          String     @id
+  id          String        @id
   /// ISO 3166-1 alpha-2, such as `NG`: adding a country is adding rows.
   countryCode String
   parentId    String?
-  parent      Location?  @relation("LocationCities", fields: [parentId], references: [id], onDelete: Restrict)
-  cities      Location[] @relation("LocationCities")
+  parent      Location?     @relation("LocationCities", fields: [parentId], references: [id], onDelete: Restrict)
+  cities      Location[]    @relation("LocationCities")
   /// Unique in any case among a country's states, and among a state's cities.
   name        String
+  jobs        JobLocation[]
 
   @@index([parentId])
 }
@@ -552,4 +557,161 @@ model Location {
 model Skill {
   /// Unique in any case.
   name String @id
+}
+
+/// Where a job is in its life. Milestone 17 makes drafts; milestone 19 the rest.
+enum JobStatus {
+  draft
+  /// Waiting for staff, for posters who aren't verified.
+  pending_review
+  published
+  /// Listed, but not taking applications.
+  paused
+  closed
+  /// Closed by the worker at its deadline.
+  expired
+}
+
+enum EmploymentType {
+  full_time
+  part_time
+  contract
+  internship
+  temporary
+}
+
+enum WorkArrangement {
+  on_site
+  remote
+  hybrid
+}
+
+enum Seniority {
+  intern
+  entry
+  mid
+  senior
+  lead
+  manager
+  director
+  executive
+}
+
+/// The least education a job asks for.
+enum EducationLevel {
+  none
+  /// SSCE, WAEC or NECO.
+  secondary
+  /// A trade certificate.
+  vocational
+  /// OND or NCE.
+  diploma
+  /// BSc, BA or HND.
+  bachelors
+  masters
+  doctorate
+}
+
+enum PayPeriod {
+  hour
+  day
+  week
+  month
+  year
+}
+
+/// How people apply.
+enum ApplyMode {
+  /// Applications come into the job's pipeline.
+  on_platform
+  /// Seekers apply on another site, at externalUrl.
+  external
+  /// Not listed: only for candidates the recruiter brings in.
+  private
+}
+
+enum CoverLetter {
+  not_asked
+  optional
+  required
+}
+
+/// A job a hiring account is filling. Everything but the title is optional while it's a draft,
+/// so a long form can be saved half done; publishing (milestone 19) checks it's complete.
+/// Change jobs only through src/services/jobs.service.ts.
+model Job {
+  id                 String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId          String           @db.Uuid
+  account            HiringAccount    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// The member who runs the job: a lead hiring manager, an admin or the owner, in the same
+  /// account (a trigger checks). Their jobs pass on before they leave or are removed.
+  leadId             String           @db.Uuid
+  lead               Membership       @relation("JobLead", fields: [leadId], references: [id], onDelete: NoAction)
+  /// For an agency: the client the job is for, one of its own (a trigger checks). A client
+  /// that jobs name can't be deleted.
+  clientId           String?          @db.Uuid
+  client             AgencyClient?    @relation(fields: [clientId], references: [id], onDelete: NoAction)
+  status             JobStatus        @default(draft)
+  title              String
+  categoryId         String?
+  category           Category?        @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  employmentType     EmploymentType?
+  workArrangement    WorkArrangement?
+  locations          JobLocation[]
+  /// For remote and hybrid jobs: the countries people may work from (ISO 3166-1 alpha-2).
+  /// Empty means anywhere.
+  remoteCountries    String[]         @default([])
+  /// For remote and hybrid jobs: the time zones people should work in (IANA names, such as
+  /// Africa/Lagos). Empty means any.
+  remoteTimeZones    String[]         @default([])
+  seniority          Seniority?
+  minYearsExperience Int?             @db.SmallInt
+  /// Plain text; line breaks are kept.
+  description        String?
+  responsibilities   String[]         @default([])
+  /// What the AI scores applicants against: must-haves weigh most.
+  mustHaves          String[]         @default([])
+  niceToHaves        String[]         @default([])
+  /// Free tags, unique in any case.
+  skills             String[]         @default([])
+  educationLevel     EducationLevel?
+  certifications     String[]         @default([])
+  languages          String[]         @default([])
+  /// Whole units of the currency, per payPeriod.
+  payMin             Int?
+  payMax             Int?
+  /// ISO 4217.
+  currency           String           @default("NGN")
+  payPeriod          PayPeriod?
+  showPay            Boolean          @default(true)
+  benefits           String[]         @default([])
+  /// The last day to apply. The worker closes the job after it (milestone 19).
+  deadline           DateTime?        @db.Date
+  openings           Int              @default(1) @db.SmallInt
+  coverLetter        CoverLetter      @default(optional)
+  /// Whether seekers may apply with their profile instead of a CV file.
+  profileInsteadOfCv Boolean          @default(true)
+  visaSponsorship    Boolean          @default(false)
+  relocationSupport  Boolean          @default(false)
+  applyMode          ApplyMode        @default(on_platform)
+  /// Only for applyMode external: https only.
+  externalUrl        String?
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([accountId, status])
+  @@index([leadId])
+  @@index([clientId])
+  @@index([categoryId])
+}
+
+/// Where a job is: states, or cities within them. Up to 10 a job.
+model JobLocation {
+  jobId      String   @db.Uuid
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([jobId, locationId])
+  @@index([locationId])
 }

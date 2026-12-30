@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { db } from "../src/lib/db.js";
+import { dateInLagos, jobBody } from "../src/schemas/jobs.schema.js";
+import { call, startApi, testEmails, type Reply } from "./api.js";
+import { ownerWithCompany, signedInMember } from "./team.js";
+
+// Job drafts: who creates them, every field, and the rules the API and the database keep.
+
+const api = startApi();
+const emails = testEmails("jobs");
+const accountIds: string[] = [];
+
+after(async () => {
+  await api.close();
+  await db.hiringAccount.deleteMany({ where: { id: { in: accountIds } } });
+  await db.user.deleteMany({ where: { email: { in: emails.all } } });
+  await db.$disconnect();
+});
+
+const jobsPath = (accountId: string) => `/v1/accounts/${accountId}/jobs`;
+const inDays = (days: number) => dateInLagos(new Date(Date.now() + days * 86_400_000));
+const fieldOf = (res: Reply) => res.body?.error?.details?.[0]?.field as string | undefined;
+const A_V7_ID = "0193f8c4-7a1e-7c3b-9d2e-4f5a6b7c8d9e";
+
+async function agencyWithClient(owner: { accessToken: string }) {
+  const agency = await call(api.base, "/v1/accounts", { token: owner.accessToken, body: { kind: "agency", name: "Jobs Test Agency" } });
+  assert.equal(agency.status, 201);
+  accountIds.push(agency.body.id);
+  const client = await call(api.base, `/v1/accounts/${agency.body.id}/clients`, {
+    token: owner.accessToken,
+    body: { name: "Lagos Fintech Ltd", confidential: true },
+  });
+  assert.equal(client.status, 201);
+  return { accountId: agency.body.id as string, clientId: client.body.id as string };
+}
+
+test("leads and above create drafts with only a title; a lead's drafts are their own", async () => {
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const otherLead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+
+  const res = await call(api.base, jobsPath(accountId), { token: lead.accessToken, body: { title: "  Accountant  " } });
+  assert.equal(res.status, 201);
+  const job = jobBody.parse(res.body);
+  assert.equal(job.status, "draft");
+  assert.equal(job.title, "Accountant");
+  assert.deepEqual(job.lead, { memberId: lead.membershipId, name: "Member lead_hiring_manager" });
+  assert.equal(job.client, null);
+  assert.equal(job.category, null);
+  assert.deepEqual([job.locations, job.skills, job.mustHaves, job.benefits, job.remoteCountries], [[], [], [], [], []]);
+  assert.equal(job.currency, "NGN", "naira unless set");
+  assert.equal(job.showPay, true);
+  assert.equal(job.openings, 1);
+  assert.equal(job.coverLetter, "optional");
+  assert.equal(job.profileInsteadOfCv, true);
+  assert.equal(job.applyMode, "on_platform");
+  assert.equal(job.deadline, null);
+
+  const byOwner = await call(api.base, jobsPath(accountId), { token: owner.accessToken, body: { title: "Office manager" } });
+  assert.equal(byOwner.status, 201);
+  assert.equal(byOwner.body.lead.memberId, (await db.membership.findFirstOrThrow({ where: { accountId, role: "owner" } })).id);
+
+  const asMember = await call(api.base, jobsPath(accountId), { token: member.accessToken, body: { title: "Driver" } });
+  assert.equal(asMember.status, 403, "team members don't create jobs");
+  assert.match(asMember.body.error.message, /the owner, an admin or a lead hiring manager/);
+  const forAnother = await call(api.base, jobsPath(accountId), {
+    token: lead.accessToken,
+    body: { title: "Driver", leadId: otherLead.membershipId },
+  });
+  assert.equal(forAnother.status, 403, "a lead can't make a job for another lead");
+  const outsider = await call(api.base, jobsPath(accountId), { token: (await ownerWithCompany(api.base, emails, accountIds)).owner.accessToken, body: { title: "Driver" } });
+  assert.equal(outsider.status, 404);
+});
+
+test("the owner and admins fill every field and choose the lead; an agency names its client", async () => {
+  const { owner } = await ownerWithCompany(api.base, emails, accountIds);
+  const { accountId, clientId } = await agencyWithClient(owner);
+  const admin = await signedInMember(api.base, emails, accountId, "admin");
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const deadline = inDays(30);
+
+  const full = {
+    title: "Senior backend engineer",
+    leadId: lead.membershipId,
+    clientId,
+    categoryId: "software-development",
+    employmentType: "full_time",
+    workArrangement: "hybrid",
+    locationIds: ["NG-LA-ikeja", "NG-LA", "NG-FC-wuse"],
+    remoteCountries: ["ng", "GH"],
+    remoteTimeZones: ["Africa/Lagos"],
+    seniority: "senior",
+    minYearsExperience: 5,
+    description: "We move money across Nigeria.\r\nJoin us.",
+    responsibilities: ["Build payment APIs", "Mentor engineers"],
+    mustHaves: ["5 years of Node.js", "PostgreSQL in production"],
+    niceToHaves: ["Experience with Paystack"],
+    skills: ["Node.js", "TypeScript", "PostgreSQL"],
+    educationLevel: "bachelors",
+    certifications: ["AWS Solutions Architect"],
+    languages: ["English"],
+    payMin: 1_200_000,
+    payMax: 1_800_000,
+    currency: "ngn",
+    payPeriod: "month",
+    showPay: false,
+    benefits: ["HMO", "Pension", "Remote work allowance"],
+    deadline,
+    openings: 2,
+    coverLetter: "required",
+    profileInsteadOfCv: false,
+    visaSponsorship: false,
+    relocationSupport: true,
+    applyMode: "on_platform",
+  };
+  const res = await call(api.base, jobsPath(accountId), { token: admin.accessToken, body: full });
+  assert.equal(res.status, 201);
+  const job = jobBody.parse(res.body);
+  assert.deepEqual(job.lead, { memberId: lead.membershipId, name: "Member lead_hiring_manager" });
+  assert.deepEqual(job.client, { id: clientId, name: "Lagos Fintech Ltd", confidential: true });
+  assert.deepEqual(job.category, { id: "software-development", name: "Software development" });
+  assert.deepEqual(job.locations, [
+    { id: "NG-FC-wuse", name: "Wuse", state: { id: "NG-FC", name: "Abuja (FCT)" } },
+    { id: "NG-LA", name: "Lagos", state: null },
+    { id: "NG-LA-ikeja", name: "Ikeja", state: { id: "NG-LA", name: "Lagos" } },
+  ]);
+  assert.deepEqual(job.remoteCountries, ["NG", "GH"]);
+  assert.equal(job.description, "We move money across Nigeria.\nJoin us.");
+  assert.equal(job.currency, "NGN");
+  assert.equal(job.deadline, deadline);
+  for (const key of ["employmentType", "workArrangement", "seniority", "minYearsExperience", "responsibilities", "mustHaves", "niceToHaves", "skills", "educationLevel", "certifications", "languages", "payMin", "payMax", "payPeriod", "showPay", "benefits", "openings", "coverLetter", "profileInsteadOfCv", "visaSponsorship", "relocationSupport", "applyMode"] as const) {
+    assert.deepEqual(job[key], full[key], key);
+  }
+
+  const external = await call(api.base, jobsPath(accountId), {
+    token: admin.accessToken,
+    body: { title: "Recruiter", applyMode: "external", externalUrl: "https://careers.example.ng/jobs/42" },
+  });
+  assert.equal(external.status, 201);
+  assert.equal(external.body.externalUrl, "https://careers.example.ng/jobs/42");
+  assert.equal(external.body.lead.memberId, admin.membershipId, "an admin leads their own jobs unless they name a lead");
+});
+
+test("invalid drafts are refused, naming the field that's wrong", async () => {
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+  const elevenPlaces = ["NG-LA", "NG-OY", "NG-OG", "NG-KN", "NG-RI", "NG-FC", "NG-EN", "NG-KD", "NG-ED", "NG-DE", "NG-AB"];
+  const cases: [Record<string, unknown>, string][] = [
+    [{ title: undefined }, "title"],
+    [{ title: "   " }, "title"],
+    [{ leadId: member.membershipId }, "leadId"],
+    [{ categoryId: "astrology" }, "categoryId"],
+    [{ locationIds: ["NG-LA", "NG-LA-atlantis"] }, "locationIds.1"],
+    [{ locationIds: ["NG-LA", "NG-LA"] }, "locationIds.1"],
+    [{ locationIds: elevenPlaces }, "locationIds"],
+    [{ clientId: A_V7_ID }, "clientId"],
+    [{ workArrangement: "on_site", remoteCountries: ["NG"] }, "remoteCountries"],
+    [{ remoteTimeZones: ["Africa/Lagos"] }, "remoteTimeZones"],
+    [{ workArrangement: "remote", remoteCountries: ["XX"] }, "remoteCountries.0"],
+    [{ workArrangement: "remote", remoteTimeZones: ["Mars/Olympus"] }, "remoteTimeZones.0"],
+    [{ externalUrl: "https://careers.example.ng/1" }, "externalUrl"],
+    [{ applyMode: "external", externalUrl: "http://careers.example.ng/1" }, "externalUrl"],
+    [{ payMin: 500_000, payMax: 100_000 }, "payMax"],
+    [{ payMin: 1500.5 }, "payMin"],
+    [{ currency: "NAIRA" }, "currency"],
+    [{ deadline: inDays(-1) }, "deadline"],
+    [{ deadline: inDays(400) }, "deadline"],
+    [{ skills: ["Excel", "excel"] }, "skills.1"],
+    [{ responsibilities: ["Keep the books", " "] }, "responsibilities.1"],
+    [{ openings: 0 }, "openings"],
+    [{ minYearsExperience: 51 }, "minYearsExperience"],
+  ];
+  for (const [body, field] of cases) {
+    const res = await call(api.base, jobsPath(accountId), { token: owner.accessToken, body: { title: "Bookkeeper", ...body } });
+    assert.equal(res.status, 400, `${JSON.stringify(body)} is refused`);
+    assert.equal(res.body.error.code, "VALIDATION_FAILED");
+    assert.equal(fieldOf(res), field, JSON.stringify(body));
+  }
+  assert.equal(await db.job.count({ where: { accountId } }), 0, "nothing was saved");
+});
+
+test("the database keeps a job's rules: its lead, its client, its lists and its locations", async () => {
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const agency = await agencyWithClient(owner);
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+  const outsiderLead = await signedInMember(api.base, emails, agency.accountId, "lead_hiring_manager");
+  const base = { accountId, leadId: lead.membershipId, title: "Cashier" };
+
+  await assert.rejects(db.job.create({ data: { ...base, leadId: member.membershipId } }), /lead must be/, "a team member can't lead");
+  await assert.rejects(db.job.create({ data: { ...base, leadId: outsiderLead.membershipId } }), /lead must be/, "the lead is in the account");
+  await assert.rejects(db.job.create({ data: { ...base, clientId: agency.clientId } }), /client must be/, "the client is the account's own");
+  await assert.rejects(db.job.create({ data: { ...base, workArrangement: "on_site", remoteCountries: ["NG"] } }), "remote limits need a remote job");
+  await assert.rejects(db.job.create({ data: { ...base, applyMode: "external", externalUrl: "http://example.ng" } }), "https only");
+  await assert.rejects(db.job.create({ data: { ...base, externalUrl: "https://example.ng" } }), "a link only for external jobs");
+  await assert.rejects(db.job.create({ data: { ...base, skills: ["SQL", "sql"] } }), "skills unique in any case");
+  await assert.rejects(db.job.create({ data: { ...base, payMin: 2, payMax: 1 } }), "pay in order");
+  await assert.rejects(db.job.create({ data: { ...base, title: " Cashier" } }), "trimmed title");
+
+  const job = await db.job.create({ data: base });
+  const states = await db.location.findMany({ where: { parentId: null }, take: 11, select: { id: true } });
+  await db.jobLocation.createMany({ data: states.slice(0, 10).map((s) => ({ jobId: job.id, locationId: s.id })) });
+  await assert.rejects(db.jobLocation.create({ data: { jobId: job.id, locationId: states[10]!.id } }), /at most 10/);
+
+  await assert.rejects(
+    db.membership.update({ where: { id: lead.membershipId }, data: { role: "team_member" } }),
+    /can't lead jobs/,
+    "a lead with jobs can't become a team member",
+  );
+  await assert.rejects(db.membership.delete({ where: { id: lead.membershipId } }), "nor leave while leading jobs");
+
+  const agencyJob = await db.job.create({ data: { accountId: agency.accountId, leadId: outsiderLead.membershipId, title: "Analyst", clientId: agency.clientId } });
+  await assert.rejects(db.agencyClient.delete({ where: { id: agency.clientId } }), "a client that jobs name stays");
+
+  // Deleting a whole account still takes its jobs, members and clients with it.
+  await db.hiringAccount.delete({ where: { id: agency.accountId } });
+  assert.equal(await db.job.count({ where: { id: agencyJob.id } }), 0);
+});

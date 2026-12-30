@@ -13,6 +13,7 @@ Every endpoint, grouped as in the live docs at `/v1/docs/`. Errors all have the 
 - [Team](#team)
 - [Join requests](#join-requests)
 - [Agency clients](#agency-clients)
+- [Jobs](#jobs)
 - [Lists](#lists)
 - [Admin](#admin)
 - [Schemas](#schemas)
@@ -1459,6 +1460,35 @@ For the owner, admins and lead hiring managers.
 - `409`: The account isn't an agency: only agencies have clients. `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+## Jobs
+
+A hiring account's jobs, from draft to closed.
+
+### `POST /v1/accounts/{accountId}/jobs`
+
+**Create a draft** · needs `Authorization: Bearer <access token>`
+
+For the owner, admins and lead hiring managers. Only the title is required, so a long form can be saved half done; publishing checks the rest. The draft is led by the caller unless the owner or an admin names a lead hiring manager. Lists from `/v1/meta` give the category and location ids.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[CreateJob](#schema-createjob)
+
+**Responses**
+
+- `201`: The new draft. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong, such as `locationIds.2` for an unknown location, `leadId` for someone who isn't a lead hiring manager here, `clientId` for a client of another agency, `remoteCountries` on an on-site job or `externalUrl` without `applyMode` `external`.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and lead hiring managers create jobs), or a lead hiring manager naming another lead: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account, or the caller isn't in it: `NOT_FOUND`. The same answer either way, so ids can't be used to probe.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.
@@ -1706,6 +1736,48 @@ The named shapes the endpoints above link to.
 | `about` | string \| null | no | What the client does, up to 2,000 characters. |
 | `confidential` | boolean | no | Listings show "Confidential client" instead of the name, website and description. default `false` |
 
+<a id="schema-createjob"></a>
+
+### CreateJob
+
+Only the title is required: a draft can be saved half done.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `title` | string | yes | 1–120 characters |
+| `leadId` | string (id) | no | The membership id of who runs the job; you if left out. The owner and admins may name a lead hiring manager; lead hiring managers lead their own jobs. |
+| `clientId` | string (id) \| null | no | For an agency: one of its clients, or `null` for none. |
+| `categoryId` | string \| null | no | From `GET /v1/meta/categories`. up to 60 characters |
+| `employmentType` | `"full_time"` \| `"part_time"` \| `"contract"` \| `"internship"` \| `"temporary"` \| null | no |  |
+| `workArrangement` | `"on_site"` \| `"remote"` \| `"hybrid"` \| null | no |  |
+| `locationIds` | string[] | no | Up to 10 states or cities from `GET /v1/meta/locations`, such as `NG-LA` or `NG-LA-ikeja`. 0–10 items |
+| `remoteCountries` | string[] | no | For remote and hybrid jobs: the countries people may work from (ISO 3166-1 alpha-2, such as `NG`). Empty means anywhere. 0–50 items |
+| `remoteTimeZones` | string[] | no | For remote and hybrid jobs: the time zones people should work in (IANA names, such as `Africa/Lagos`). Empty means any. 0–10 items |
+| `seniority` | `"intern"` \| `"entry"` \| `"mid"` \| `"senior"` \| `"lead"` \| `"manager"` \| `"director"` \| `"executive"` \| null | no |  |
+| `minYearsExperience` | integer \| null | no | 0–50 |
+| `description` | string \| null | no | The overview, as plain text: line breaks are kept. Up to 10,000 characters. |
+| `responsibilities` | string[] | no | What the job involves: up to 30 points of up to 300 characters. 0–30 items |
+| `mustHaves` | string[] | no | Requirements applicants must meet; AI screening weighs these most. Up to 20 of up to 300 characters. 0–20 items |
+| `niceToHaves` | string[] | no | Requirements that help but aren't needed. Up to 20 of up to 300 characters. 0–20 items |
+| `skills` | string[] | no | Up to 30 tags, unique in any case. Any name is allowed; `GET /v1/meta/skills` suggests some. 0–30 items |
+| `educationLevel` | `"none"` \| `"secondary"` \| `"vocational"` \| `"diploma"` \| `"bachelors"` \| `"masters"` \| `"doctorate"` \| null | no | The least education asked for: `secondary` is SSCE, WAEC or NECO; `diploma` OND or NCE; `bachelors` BSc, BA or HND. |
+| `certifications` | string[] | no | Such as ICAN or COREN. Up to 20, unique in any case. 0–20 items |
+| `languages` | string[] | no | Such as English or Hausa. Up to 10, unique in any case. 0–10 items |
+| `payMin` | integer \| null | no | Whole units of `currency` per `payPeriod`, such as 250000. 0–1000000000 |
+| `payMax` | integer \| null | no | Whole units of `currency` per `payPeriod`; at least `payMin`. 0–1000000000 |
+| `currency` | string | no | ISO 4217; `NGN` unless set. |
+| `payPeriod` | `"hour"` \| `"day"` \| `"week"` \| `"month"` \| `"year"` \| null | no |  |
+| `showPay` | boolean | no | Whether listings show the pay; `true` unless set. |
+| `benefits` | string[] | no | Such as HMO or Pension. Up to 20, unique in any case. 0–20 items |
+| `deadline` | string (date) \| null | no | The last day to apply, in Nigeria (YYYY-MM-DD): from today to a year ahead. |
+| `openings` | integer | no | How many people to hire; 1 unless set. 1–1000 |
+| `coverLetter` | `"not_asked"` \| `"optional"` \| `"required"` | no | `optional` unless set. |
+| `profileInsteadOfCv` | boolean | no | Whether seekers may apply with their profile instead of a CV file; `true` unless set. |
+| `visaSponsorship` | boolean | no |  |
+| `relocationSupport` | boolean | no |  |
+| `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | no | `on_platform` (applications come into the pipeline; the default), `external` (apply on another site) or `private` (not listed). |
+| `externalUrl` | string \| null | no | Where to apply, for `applyMode` `external` only: an `https://` address. up to 500 characters |
+
 <a id="schema-domainverificationconfirmation"></a>
 
 ### DomainVerificationConfirmation
@@ -1827,6 +1899,62 @@ One of, option 2:
 | `role` | `"admin"` \| `"lead_hiring_manager"` \| `"team_member"` | yes |  |
 | `email` | string | yes | The address it was sent to: only an account with it can accept. |
 | `expiresAt` | string (date-time) | yes |  |
+
+<a id="schema-job"></a>
+
+### Job
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `status` | `"draft"` \| `"pending_review"` \| `"published"` \| `"paused"` \| `"closed"` \| `"expired"` | yes |  |
+| `title` | string | yes |  |
+| `lead` | object | yes | Who runs the job. |
+| `lead.memberId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `lead.name` | string | yes |  |
+| `client` | object \| null | yes | For an agency's job: the client. Listings show "Confidential client" when `confidential`. |
+| `client.id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `client.name` | string | yes |  |
+| `client.confidential` | boolean | yes |  |
+| `category` | object \| null | yes |  |
+| `category.id` | string | yes |  |
+| `category.name` | string | yes |  |
+| `employmentType` | `"full_time"` \| `"part_time"` \| `"contract"` \| `"internship"` \| `"temporary"` \| null | yes |  |
+| `workArrangement` | `"on_site"` \| `"remote"` \| `"hybrid"` \| null | yes |  |
+| `locations` | object[] | yes | By state, then city. |
+| `locations[].id` | string | yes |  |
+| `locations[].name` | string | yes |  |
+| `locations[].state` | object \| null | yes | For a city, its state; `null` when the location is a state. |
+| `locations[].state.id` | string | yes |  |
+| `locations[].state.name` | string | yes |  |
+| `remoteCountries` | string[] | yes |  |
+| `remoteTimeZones` | string[] | yes |  |
+| `seniority` | `"intern"` \| `"entry"` \| `"mid"` \| `"senior"` \| `"lead"` \| `"manager"` \| `"director"` \| `"executive"` \| null | yes |  |
+| `minYearsExperience` | integer \| null | yes |  |
+| `description` | string \| null | yes |  |
+| `responsibilities` | string[] | yes |  |
+| `mustHaves` | string[] | yes |  |
+| `niceToHaves` | string[] | yes |  |
+| `skills` | string[] | yes |  |
+| `educationLevel` | `"none"` \| `"secondary"` \| `"vocational"` \| `"diploma"` \| `"bachelors"` \| `"masters"` \| `"doctorate"` \| null | yes |  |
+| `certifications` | string[] | yes |  |
+| `languages` | string[] | yes |  |
+| `payMin` | integer \| null | yes |  |
+| `payMax` | integer \| null | yes |  |
+| `currency` | string | yes |  |
+| `payPeriod` | `"hour"` \| `"day"` \| `"week"` \| `"month"` \| `"year"` \| null | yes |  |
+| `showPay` | boolean | yes |  |
+| `benefits` | string[] | yes |  |
+| `deadline` | string (date) \| null | yes |  |
+| `openings` | integer | yes |  |
+| `coverLetter` | `"not_asked"` \| `"optional"` \| `"required"` | yes |  |
+| `profileInsteadOfCv` | boolean | yes |  |
+| `visaSponsorship` | boolean | yes |  |
+| `relocationSupport` | boolean | yes |  |
+| `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | yes |  |
+| `externalUrl` | string \| null | yes |  |
+| `createdAt` | string (date-time) | yes |  |
+| `updatedAt` | string (date-time) | yes |  |
 
 <a id="schema-joinrequest"></a>
 

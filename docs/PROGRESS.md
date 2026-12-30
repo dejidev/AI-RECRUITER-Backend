@@ -23,7 +23,7 @@ Decisions for this milestone:
 | Task | Status | Notes |
 | --- | --- | --- |
 | 1. Categories, skills and Nigerian locations, and their lists | Done | `GET /v1/meta/categories`, `/locations` and `/skills` in `services/meta.service.ts`: public, cached for an hour, 300 a minute per IP address. Migration `add_categories_locations_skills` creates and fills `Category` (38, with slug ids such as `domestic-work`), `Location` (the 37 states by ISO 3166-2 code, such as `NG-LA`, and 211 cities and areas, such as `NG-LA-ikeja`; a check keeps it to two levels) and `Skill` (223 suggestions); names are unique in any case. Sorted in code, so the order doesn't depend on the database's collation. Tests: `test/meta.test.ts`. |
-| 2. Creating a draft: the job and every field | Planned | |
+| 2. Creating a draft: the job and every field | Done | `POST /v1/accounts/{id}/jobs` in `services/jobs.service.ts` (new permissions `jobs.create`: leads and above; `jobs.manage-all`: the owner and admins, who may name a lead hiring manager as the lead). `Job` and `JobLocation` (migration `add_jobs`): every field in the scope but screening questions, stages and the team (milestone 18). Checks on every field (two SQL functions keep text lists trimmed, short and, for tags, unique in any case); triggers keep the lead an owner, admin or lead in the account, the client the agency's own, and at most 10 locations, and stop a member who leads jobs becoming a team member. The lead and client keys are `NO ACTION`, so deleting a whole account still works. Tests: `test/jobs.test.ts`. |
 | 3. Reading, listing and editing jobs | Planned | |
 | 4. Deleting drafts; clients in use; a departing lead's jobs | Planned | |
 | 5. Docs, and the "done when" test | Planned | |

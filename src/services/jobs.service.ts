@@ -1,0 +1,147 @@
+import type { Prisma } from "../generated/prisma/client.js";
+import { can } from "../lib/account-permissions.js";
+import { db } from "../lib/db.js";
+import { fieldError, HttpError } from "../lib/http.js";
+import type { AccountAccess } from "../middleware/account.js";
+import type { CreateJobInput } from "../schemas/jobs.schema.js";
+
+/*
+ * Jobs. Leads and above create them; each has a lead who runs it. The owner and admins see
+ * and edit every job and choose its lead; a lead hiring manager runs the jobs they lead.
+ */
+
+const jobInclude = {
+  lead: { select: { id: true, user: { select: { name: true } } } },
+  client: { select: { id: true, name: true, confidential: true } },
+  category: { select: { id: true, name: true } },
+  locations: { select: { location: { select: { id: true, name: true, parent: { select: { id: true, name: true } } } } } },
+} satisfies Prisma.JobInclude;
+
+type JobRow = Prisma.JobGetPayload<{ include: typeof jobInclude }>;
+
+const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+function jobView(job: JobRow) {
+  const locations = job.locations
+    .map(({ location }) => ({ id: location.id, name: location.name, state: location.parent }))
+    .sort((a, b) => collator.compare(a.state?.name ?? a.name, b.state?.name ?? b.name) || (a.state ? 1 : 0) - (b.state ? 1 : 0) || collator.compare(a.name, b.name));
+  return {
+    id: job.id,
+    status: job.status,
+    title: job.title,
+    lead: { memberId: job.lead.id, name: job.lead.user.name },
+    client: job.client,
+    category: job.category,
+    employmentType: job.employmentType,
+    workArrangement: job.workArrangement,
+    locations,
+    remoteCountries: job.remoteCountries,
+    remoteTimeZones: job.remoteTimeZones,
+    seniority: job.seniority,
+    minYearsExperience: job.minYearsExperience,
+    description: job.description,
+    responsibilities: job.responsibilities,
+    mustHaves: job.mustHaves,
+    niceToHaves: job.niceToHaves,
+    skills: job.skills,
+    educationLevel: job.educationLevel,
+    certifications: job.certifications,
+    languages: job.languages,
+    payMin: job.payMin,
+    payMax: job.payMax,
+    currency: job.currency,
+    payPeriod: job.payPeriod,
+    showPay: job.showPay,
+    benefits: job.benefits,
+    deadline: job.deadline?.toISOString().slice(0, 10) ?? null,
+    openings: job.openings,
+    coverLetter: job.coverLetter,
+    profileInsteadOfCv: job.profileInsteadOfCv,
+    visaSponsorship: job.visaSponsorship,
+    relocationSupport: job.relocationSupport,
+    applyMode: job.applyMode,
+    externalUrl: job.externalUrl,
+    createdAt: job.createdAt.toISOString(),
+    updatedAt: job.updatedAt.toISOString(),
+  };
+}
+
+/** The fields whose rules depend on each other, as they will be once saved. */
+interface Combined {
+  workArrangement: string | null;
+  remoteCountries: string[];
+  remoteTimeZones: string[];
+  applyMode: string;
+  externalUrl: string | null;
+  payMin: number | null;
+  payMax: number | null;
+}
+
+function checkCombined(job: Combined) {
+  const remote = job.workArrangement === "remote" || job.workArrangement === "hybrid";
+  if (!remote && job.remoteCountries.length > 0) throw fieldError("remoteCountries", "is only for remote or hybrid jobs");
+  if (!remote && job.remoteTimeZones.length > 0) throw fieldError("remoteTimeZones", "is only for remote or hybrid jobs");
+  if (job.externalUrl && job.applyMode !== "external") throw fieldError("externalUrl", "is only for jobs that apply on another site (applyMode external)");
+  if (job.payMin !== null && job.payMax !== null && job.payMin > job.payMax) throw fieldError("payMax", "must be at least payMin");
+}
+
+/** Who will lead the job: the caller unless they name someone, which only the owner and admins may. */
+async function chooseLead(access: AccountAccess, leadId: string | undefined) {
+  if (!leadId || leadId === access.membershipId) return access.membershipId;
+  if (!can(access.role, "jobs.manage-all")) throw new HttpError(403, "Lead hiring managers lead their own jobs");
+  const lead = await db.membership.findFirst({
+    where: { id: leadId, accountId: access.account.id, role: "lead_hiring_manager" },
+    select: { id: true },
+  });
+  if (!lead) throw fieldError("leadId", "must be a lead hiring manager in this account, or you");
+  return lead.id;
+}
+
+/** Checks that the records a job names exist: its client (agencies only), category and locations. */
+async function checkReferences(access: AccountAccess, input: { clientId?: string | null; categoryId?: string | null; locationIds?: string[] }) {
+  if (input.clientId) {
+    if (access.account.kind !== "agency") throw fieldError("clientId", "only agencies have clients");
+    const client = await db.agencyClient.findFirst({ where: { id: input.clientId, accountId: access.account.id }, select: { id: true } });
+    if (!client) throw fieldError("clientId", "is not one of this agency's clients");
+  }
+  if (input.categoryId) {
+    const category = await db.category.findUnique({ where: { id: input.categoryId }, select: { id: true } });
+    if (!category) throw fieldError("categoryId", "is not a category from GET /v1/meta/categories");
+  }
+  if (input.locationIds?.length) {
+    const found = await db.location.findMany({ where: { id: { in: input.locationIds } }, select: { id: true } });
+    const known = new Set(found.map((l) => l.id));
+    const missing = input.locationIds.findIndex((locationId) => !known.has(locationId));
+    if (missing >= 0) throw fieldError(`locationIds.${missing}`, "is not a location from GET /v1/meta/locations");
+  }
+}
+
+/** Creates a draft. Only the title is required. */
+export async function createJob(access: AccountAccess, input: CreateJobInput) {
+  const { leadId, clientId, categoryId, locationIds = [], ...fields } = input;
+  checkCombined({
+    workArrangement: fields.workArrangement ?? null,
+    remoteCountries: fields.remoteCountries ?? [],
+    remoteTimeZones: fields.remoteTimeZones ?? [],
+    applyMode: fields.applyMode ?? "on_platform",
+    externalUrl: fields.externalUrl ?? null,
+    payMin: fields.payMin ?? null,
+    payMax: fields.payMax ?? null,
+  });
+  const lead = await chooseLead(access, leadId);
+  await checkReferences(access, { clientId, categoryId, locationIds });
+
+  const job = await db.job.create({
+    data: {
+      ...fields,
+      deadline: fields.deadline ? new Date(`${fields.deadline}T00:00:00Z`) : fields.deadline,
+      accountId: access.account.id,
+      leadId: lead,
+      clientId: clientId ?? null,
+      categoryId: categoryId ?? null,
+      locations: { create: locationIds.map((locationId) => ({ locationId })) },
+    },
+    include: jobInclude,
+  });
+  return jobView(job);
+}

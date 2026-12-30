@@ -14,6 +14,10 @@ export const ACCOUNT_PERMISSIONS = [
   "members.manage",
   "invitations.send",
   "clients.manage",
+  /** Create jobs, and run the ones you lead. */
+  "jobs.create",
+  /** See and edit every job in the account, and choose who leads each. */
+  "jobs.manage-all",
   "join-requests.review",
   "pipeline.manage",
   "ownership.transfer",
@@ -22,8 +26,8 @@ export const ACCOUNT_PERMISSIONS = [
 export type AccountPermission = (typeof ACCOUNT_PERMISSIONS)[number];
 
 const TEAM_MEMBER: readonly AccountPermission[] = ["account.read", "members.read"];
-const LEAD: readonly AccountPermission[] = [...TEAM_MEMBER, "members.manage", "invitations.send", "clients.manage"];
-const ADMIN: readonly AccountPermission[] = [...LEAD, "account.edit", "join-requests.review", "pipeline.manage"];
+const LEAD: readonly AccountPermission[] = [...TEAM_MEMBER, "members.manage", "invitations.send", "clients.manage", "jobs.create"];
+const ADMIN: readonly AccountPermission[] = [...LEAD, "account.edit", "jobs.manage-all", "join-requests.review", "pipeline.manage"];
 const OWNER: readonly AccountPermission[] = [...ADMIN, "ownership.transfer"];
 
 export const ROLE_PERMISSIONS: Record<AccountRole, readonly AccountPermission[]> = {

@@ -11,6 +11,7 @@ import { authPaths } from "./auth.routes.js";
 import { mePaths } from "./me.routes.js";
 import { metaPaths } from "./meta.routes.js";
 import { clientPaths } from "./clients.routes.js";
+import { jobPaths } from "./jobs.routes.js";
 import { joinRequestPaths } from "./join-requests.routes.js";
 import { pipelineTemplatePaths } from "./pipeline-template.routes.js";
 import { teamPaths } from "./team.routes.js";
@@ -63,10 +64,11 @@ export const openApiDocument = createDocument({
     { name: "Team", description: "Members, roles, invitations, leaving and transferring ownership." },
     { name: "Join requests", description: "Asking to join a company or agency, and answering." },
     { name: "Agency clients", description: "The companies an agency hires for." },
+    { name: "Jobs", description: "A hiring account's jobs, from draft to closed." },
     { name: "Lists", description: "Categories, locations and skill names for job forms and search filters." },
     { name: "Admin", description: "Tools for platform staff. Each needs a staff permission." },
   ],
-  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...metaPaths, ...adminPaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...jobPaths, ...metaPaths, ...adminPaths },
   components: {
     securitySchemes: {
       bearerAuth: {
