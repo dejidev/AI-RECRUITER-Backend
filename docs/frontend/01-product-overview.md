@@ -51,6 +51,8 @@ What each role may do today:
 | See agency clients and the pipeline template | ✓ | ✓ | ✓ | ✓ |
 | Invite people, and manage members ranked below them | ✓ | ✓ | Only team members, to their own team | |
 | Manage agency clients | ✓ | ✓ | ✓ | |
+| Create jobs, and see and edit the ones they lead | ✓ | ✓ | ✓ | |
+| See and edit every job, and hand a job to another lead | ✓ | ✓ | | |
 | Edit the profile and logo, verify the domain | ✓ | ✓ | | |
 | Review join requests | ✓ | ✓ | | |
 | Change the pipeline template | ✓ | ✓ | | |

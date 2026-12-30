@@ -389,3 +389,97 @@ test("only drafts are deleted, a client that jobs name stays, and a departing le
   assert.equal(after.leadId, leadD.membershipId);
   assert.deepEqual(after.updatedAt, before);
 });
+
+test("done when: a lead can create and edit a full draft", async () => {
+  const { owner } = await ownerWithCompany(api.base, emails, accountIds);
+  const { accountId, clientId } = await agencyWithClient(owner);
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const other = await call(api.base, `/v1/accounts/${accountId}/clients`, { token: lead.accessToken, body: { name: "Abuja Logistics" } });
+  assert.equal(other.status, 201);
+
+  const draft = {
+    title: "Warehouse supervisor",
+    clientId,
+    categoryId: "logistics-supply-chain",
+    employmentType: "full_time",
+    workArrangement: "on_site",
+    locationIds: ["NG-OG-agbara", "NG-LA-apapa"],
+    seniority: "mid",
+    minYearsExperience: 3,
+    description: "Run a busy warehouse.",
+    responsibilities: ["Lead a team of 12", "Keep stock records"],
+    mustHaves: ["3 years supervising a warehouse"],
+    niceToHaves: ["Forklift licence"],
+    skills: ["Inventory management", "Forklift operation"],
+    educationLevel: "diploma",
+    certifications: ["Forklift licence"],
+    languages: ["English", "Yoruba"],
+    payMin: 250_000,
+    payMax: 350_000,
+    currency: "NGN",
+    payPeriod: "month",
+    showPay: true,
+    benefits: ["HMO", "Transport allowance"],
+    deadline: inDays(21),
+    openings: 1,
+    coverLetter: "not_asked",
+    profileInsteadOfCv: true,
+    visaSponsorship: false,
+    relocationSupport: false,
+    applyMode: "on_platform",
+  };
+  const created = await call(api.base, jobsPath(accountId), { token: lead.accessToken, body: draft });
+  assert.equal(created.status, 201);
+  const job = jobBody.parse(created.body);
+  assert.equal(job.lead.memberId, lead.membershipId);
+  assert.equal(job.client?.id, clientId);
+  assert.deepEqual(job.locations.map((l) => l.id), ["NG-LA-apapa", "NG-OG-agbara"]);
+
+  // Every field changed in one edit.
+  const changes = {
+    title: "Warehouse manager",
+    clientId: other.body.id,
+    categoryId: "manufacturing-production",
+    employmentType: "contract",
+    workArrangement: "hybrid",
+    locationIds: ["NG-RI-port-harcourt"],
+    remoteCountries: ["NG"],
+    remoteTimeZones: ["Africa/Lagos"],
+    seniority: "manager",
+    minYearsExperience: 6,
+    description: "Run two warehouses.",
+    responsibilities: ["Lead two teams"],
+    mustHaves: ["6 years in warehousing"],
+    niceToHaves: [],
+    skills: ["Supply chain management"],
+    educationLevel: "bachelors",
+    certifications: [],
+    languages: ["English"],
+    payMin: 500_000,
+    payMax: 700_000,
+    currency: "USD",
+    payPeriod: "year",
+    showPay: false,
+    benefits: ["Pension"],
+    deadline: inDays(45),
+    openings: 2,
+    coverLetter: "required",
+    profileInsteadOfCv: false,
+    visaSponsorship: true,
+    relocationSupport: true,
+    applyMode: "external",
+    externalUrl: "https://careers.example.ng/warehouse-manager",
+  };
+  const edited = await call(api.base, `${jobsPath(accountId)}/${job.id}`, { token: lead.accessToken, method: "PATCH", body: changes });
+  assert.equal(edited.status, 200);
+  const after = jobBody.parse(edited.body);
+  const { clientId: newClient, categoryId, locationIds, ...plain } = changes;
+  for (const [key, value] of Object.entries(plain)) assert.deepEqual(after[key as keyof typeof after], value, key);
+  assert.equal(after.client?.id, newClient);
+  assert.equal(after.category?.id, categoryId);
+  assert.deepEqual(after.locations.map((l) => l.id), locationIds);
+
+  const read = await call(api.base, `${jobsPath(accountId)}/${job.id}`, { token: lead.accessToken });
+  assert.deepEqual(read.body, edited.body, "saved as shown");
+  assert.equal(read.body.status, "draft");
+});

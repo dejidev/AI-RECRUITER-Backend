@@ -137,7 +137,7 @@ About 40 tables in eight groups, each added by the milestone that needs it. Ever
 | Job seekers | SeekerProfile, SeekerResume, SavedJob | Experience, education and preferences are JSON validated by Zod, which matches the AI's parsed output. Skills are a text array for filtering. Visibility setting for later profile search. |
 | Files | Document | One row per stored file: storage key, SHA-256 hash, size, type, original name, extracted text, processing status, and a `deleteAfter` date. Used by seeker resumes, imported CVs and logos. Details under CV storage. |
 | Hiring accounts | HiringAccount, Membership, Invitation, DomainVerification, JoinRequest, AgencyClient, AccountMerge | Kind: company, agency or individual. Verification: unverified, domain or admin, with `verifiedAt`. `pipelineTemplate` holds the stages new jobs start with (null means the defaults). `mergedIntoId` points a merged duplicate at the account that absorbed it. Membership holds the role and, for team members, the lead hiring manager they report to (a trigger keeps it a lead in the same account). Invitation holds the address, role, sender, status and send count; answered ones stay as history. DomainVerification holds each code's address, domain and wrong tries (the code itself is computed). JoinRequest holds the person, their message, the status, the role given and who answered (one pending per person and account). AgencyClient holds a name (unique in any case within the agency), website, industry, description and whether it's confidential. |
-| Jobs | Job, ScreeningQuestion, JobStage, JobTeamMember, Category, Skill, Location | Must-have and nice-to-have requirements are separate arrays. Apply mode: on-platform, external or private. A generated search column with a GIN index gives full-text search. Each stage has a name, an order and a fixed type (screening, interview, offer, hired, rejected and so on). Locations are seeded with Nigerian states and cities, keyed by country code. |
+| Jobs | Job, JobLocation, ScreeningQuestion, JobStage, JobTeamMember, Category, Skill, Location | A job belongs to a hiring account and has a lead (a lead hiring manager, an admin or the owner there; a trigger checks) and, for an agency, one of its clients. Everything but the title is optional in a draft. Must-have and nice-to-have requirements, responsibilities, skills, certifications, languages and benefits are text arrays, checked in the database (trimmed, short, at most so many; tags unique in any case). Pay is in whole units of an ISO 4217 currency, naira by default. Apply mode: on-platform, external (an `https` link) or private. Up to 10 locations through JobLocation. A generated search column with a GIN index gives full-text search (milestone 20). Each stage has a name, an order and a fixed type (screening, interview, offer, hired, rejected and so on). Category, Location and Skill are filled by a migration with readable ids: category slugs (`domestic-work`), Nigeria's 37 states by ISO 3166-2 code (`NG-LA`) with their main cities and areas (`NG-LA-ikeja`), keyed by country code so adding a country is adding rows, and skill names to suggest. |
 | Candidates | Candidate, Application, StageChange, Note, Rating, AiScreening | A Candidate belongs to one hiring account, as in the prototype, so one account can never change what another sees. It links to a seeker's User when there is one, or comes from an import. Applications hold the current stage, screening answers, cover letter and consent time. StageChange is the full history. AiScreening stores every AI result with the model and prompt version used. |
 | Interviews | Interview, InterviewSlot, InterviewParticipant, Scorecard | Mode: fixed time or pick a slot (availability links in V2). Times are stored in UTC with the time zone, West Africa Time by default. |
 | Billing and platform | Plan, Subscription, CreditLedger, TrialClaim, PaymentEvent, Notification, Report, ModerationAction | Credits are a ledger: every grant and use is a row, and the balance is their sum. TrialClaim stops repeat trials. PaymentEvent stores each Paystack event id once, so a repeated webhook is ignored. |
@@ -226,7 +226,7 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 | `GET /jobs/:jobId` | Public | Job page, including its screening questions and how to apply |
 | `POST /jobs/:jobId/report` | Signed in | Report a job as a scam or inappropriate |
 | `GET /employers/:slug` | Public | Hiring account's public page with open jobs (individuals show first name and area only) |
-| `GET /meta/categories`, `/locations`, `/skills` | Public | Lists for forms and filters |
+| `GET /meta/categories`, `/locations`, `/skills` | Public | Lists for forms and filters: categories ("Other" last), states with their cities, and skill names to suggest. Cached for an hour |
 | `GET /plans` | Public | Subscription plans and prices |
 
 ### Job seekers
@@ -266,16 +266,16 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 | `POST …/domain-verification/confirm` | Admin | Confirm the code; account becomes domain-verified |
 | `POST …/verification-request` | Owner | Ask staff for admin verification, with supporting details |
 | `GET …/members` | Team | List members, their roles and each team member's lead |
-| `PATCH …/members/:memberId` | Admin / Lead | Change a role (to one below your own), or which lead a team member reports to. Leads manage only their own team members, so they can only hand one to another lead. Pending invitations the member could no longer send are cancelled |
-| `DELETE …/members/:memberId` | Admin / Lead | Remove a member ranked below you (leads: their own team members); their pending invitations go too. Their jobs pass to the remover (once jobs exist) |
-| `POST …/leave` | Team | Leave the account (owners must transfer first) |
+| `PATCH …/members/:memberId` | Admin / Lead | Change a role (to one below your own), or which lead a team member reports to. Leads manage only their own team members, so they can only hand one to another lead. Pending invitations the member could no longer send are cancelled. A lead made a team member passes their jobs to whoever changed the role |
+| `DELETE …/members/:memberId` | Admin / Lead | Remove a member ranked below you (leads: their own team members); their pending invitations go too. Their jobs pass to the remover |
+| `POST …/leave` | Team | Leave the account (owners must transfer first). A lead's jobs pass to the owner |
 | `POST …/transfer-ownership` | Owner | Make another member Owner; needs the password. The old owner becomes an admin; both are emailed. Nobody owns more than 5 accounts |
 | `GET`, `POST …/invitations` | Admin / Lead | List and send invitations to roles below your own; leads invite team members to their own team and see only their own invitations. Needs a confirmed email; at most 50 pending and 100 a day per account; individuals' accounts have no team |
 | `DELETE …/invitations/:invId`, `POST …/resend` | Admin / Lead | Cancel, or resend the same link with 7 more days (at most 4 emails, 10 minutes apart) |
 | `GET /invitations/:token` | Public | See who invited you and to which account; `410` once it's answered, cancelled or expired |
 | `POST /invitations/:token/accept`, `/decline` | Signed in | Answer an invitation, signed in with the invited address (sign up first if needed); accepting confirms the address. Staff can't join |
 | `GET …/join-requests`; `POST …/:reqId/approve`, `/reject` | Admin | Review join requests: approving gives a role below your own (team member by default, perhaps with a lead) and closes the person's pending invitations there; either way they're emailed |
-| `GET`, `POST`, `PATCH`, `DELETE …/clients` | Team / Lead | Agency clients: every member lists them, leads and above manage them. Agencies only; at most 500; names unique in any case; each shown by name or as confidential |
+| `GET`, `POST`, `PATCH`, `DELETE …/clients` | Team / Lead | Agency clients: every member lists them, leads and above manage them. Agencies only; at most 500; names unique in any case; each shown by name or as confidential. A client that jobs name can't be deleted |
 | `GET`, `PUT`, `DELETE …/pipeline-template` | Team / Admin | The stages new jobs start with: AI Recruiter's defaults until the owner or an admin sets others (`DELETE` goes back). One `applied` stage first; `hired`, `rejected` and `withdrawn` last, once each; at most 20, names unique |
 | `DELETE /accounts/:id` | Owner | Close the account: closes its jobs and cancels the subscription; needs the password |
 
@@ -283,9 +283,9 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 
 | Endpoint | Who | Does |
 | --- | --- | --- |
-| `GET …/jobs` | Team | Jobs the caller can see, filtered by status and lead, with applicant counts |
-| `POST …/jobs` | Lead | Create a draft |
-| `GET`, `PATCH …/jobs/:jobId` | Team / Lead | Read; edit (some fields lock once applications arrive, such as apply mode) |
+| `GET …/jobs` | Team | Jobs the caller can see, newest first, filtered by status, lead and client: every job for the owner and admins, a lead's own jobs, and for team members the jobs they're on (milestone 18). Applicant counts come with applications |
+| `POST …/jobs` | Lead | Create a draft; only the title is required. Led by the caller, or by a lead hiring manager the owner or an admin names |
+| `GET`, `PATCH …/jobs/:jobId` | Team / Lead | Read; edit the fields sent (some fields lock once applications arrive, such as apply mode). The owner and admins can hand a job to a lead hiring manager or themselves |
 | `DELETE …/jobs/:jobId` | Lead | Delete a draft (published jobs are closed instead) |
 | `POST …/jobs/:jobId/publish` | Lead | Publish, or send to review for unverified and individual posters |
 | `POST …/pause`, `/resume` | Lead | Stop and restart taking applications |

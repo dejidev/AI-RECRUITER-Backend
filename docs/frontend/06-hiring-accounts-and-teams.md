@@ -67,10 +67,10 @@ Show each member's role, and for team members their lead (match `leadId` to anot
 
 | Action | Call | Notes |
 | --- | --- | --- |
-| Change role | `PATCH …/members/{memberId}` with `role` | A role below your own. Lowering someone cancels invitations they could no longer send |
+| Change role | `PATCH …/members/{memberId}` with `role` | A role below your own. Lowering someone cancels invitations they could no longer send. A lead made a team member passes the jobs they lead to you |
 | Change lead | `PATCH …/members/{memberId}` with `leadId` (or `null`) | Team members only; the lead must be a lead hiring manager in the account. A lead can only hand their own team member to another lead |
-| Remove | `DELETE …/members/{memberId}` | They lose access at once. Their team members stay, without a lead |
-| Leave | `POST …/leave` | Anyone but the owner, who must transfer ownership first (`409`) |
+| Remove | `DELETE …/members/{memberId}` | They lose access at once. Their team members stay, without a lead; the jobs they lead pass to you |
+| Leave | `POST …/leave` | Anyone but the owner, who must transfer ownership first (`409`). The jobs a lead leads pass to the owner |
 | Transfer ownership | `POST …/transfer-ownership` with `memberId` and `password` | The owner only. The other member becomes owner, the old owner an admin; both are emailed. `409` if that person owns 5 accounts already |
 
 Ask for confirmation before removing, leaving and transferring.
@@ -123,7 +123,7 @@ Only agencies have clients: the companies they hire for. Jobs will name one (or 
 - `GET /v1/accounts/{accountId}/clients`: any member. All of them at once (at most 500), sorted by name: `{ data: [...] }`.
 - `POST …/clients`, `PATCH …/clients/{clientId}`, `DELETE …/clients/{clientId}`: the owner, admins and leads.
 - Fields: `name` (required, unique within the agency in any case), `website`, `industry`, `about` (up to 2,000 characters), `confidential` (true or false).
-- `409`: another client has that name, the account isn't an agency, or it has 500 clients.
+- `409`: another client has that name, the account isn't an agency, or it has 500 clients. Deleting a client that jobs name is a `409` too: the message says how many; change those jobs' client first.
 
 ## The pipeline template
 
