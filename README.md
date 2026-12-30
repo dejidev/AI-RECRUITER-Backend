@@ -20,6 +20,7 @@ The AI ranks candidates and explains why. It never rejects anyone; a person make
 | [docs/SCOPE.md](docs/SCOPE.md) | What the product does: roles, business model, features, roadmap and open questions |
 | [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md) | How it's built: architecture, data model, every API endpoint, CV storage, AI screening, security and the build milestones |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Which milestone and task are in progress, and notes for later |
+| [docs/frontend/](docs/frontend/README.md) | A guide for building the frontend: conventions, sign-in, every page and flow, and a reference of every endpoint |
 
 Read both before changing code. When a decision changes, update those documents on the same branch.
 
@@ -130,6 +131,7 @@ On GitHub, CI runs the same tests on every push to any branch, and on pull reque
 | `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma`, then run `npx prisma generate` |
 | `npm run db:deploy` | Apply migrations to the database in `.env` |
 | `npm run db:studio` | Browse the database in Prisma Studio |
+| `npm run docs:api` | Write `docs/frontend/api-reference.md` from the OpenAPI document. Run it after changing an endpoint |
 | `npm run check:storage` | Upload, download and delete a small file in the bucket set in `.env`, to check the storage keys |
 | `npm run staff:super-admin -- <email> "<name>"` | Create a super admin, a staff account with every permission, in the database in `DATABASE_URL` (one set in the shell wins over `.env`). It asks for the password twice; the new super admin then signs in and turns on two-step verification |
 
@@ -159,8 +161,8 @@ prisma/
   schema.prisma       the models: every table and relation, and the template for new ones
   migrations/
 test/                 tests, and the check that they only run on a *_test database
-scripts/              checks run by hand, such as check-storage.ts
-docs/                 product scope, technical plan, progress
+scripts/              run by hand, such as check-storage.ts and api-reference.ts
+docs/                 product scope, technical plan, progress, the frontend guide
 .github/workflows/    CI
 neon.ts               Neon project configuration
 ```
