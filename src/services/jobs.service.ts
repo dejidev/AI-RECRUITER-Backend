@@ -5,6 +5,7 @@ import { fieldError, HttpError } from "../lib/http.js";
 import { pageArgs, toPage } from "../lib/pagination.js";
 import type { AccountAccess } from "../middleware/account.js";
 import type { CreateJobInput, JobListQuery, UpdateJobInput } from "../schemas/jobs.schema.js";
+import { stagesForNewJob } from "./stages.service.js";
 
 /*
  * Jobs. Leads and above create them; each has a lead who runs it. The owner and admins see
@@ -163,7 +164,7 @@ async function checkReferences(access: AccountAccess, input: { clientId?: string
   }
 }
 
-/** Creates a draft. Only the title is required. */
+/** Creates a draft, with a copy of the account's pipeline template. Only the title is required. */
 export async function createJob(access: AccountAccess, input: CreateJobInput) {
   const { leadId, clientId, categoryId, locationIds = [], ...fields } = input;
   checkCombined({
@@ -187,6 +188,7 @@ export async function createJob(access: AccountAccess, input: CreateJobInput) {
       clientId: clientId ?? null,
       categoryId: categoryId ?? null,
       locations: { create: locationIds.map((locationId) => ({ locationId })) },
+      stages: { create: stagesForNewJob(access.account) },
     },
     include: jobInclude,
   });
@@ -205,7 +207,7 @@ function visibleTo(access: AccountAccess): Prisma.JobWhereInput {
 }
 
 /** A job the caller may see. Any other is a 404, as if it didn't exist. */
-async function findJob(access: AccountAccess, jobId: string) {
+export async function findJob(access: AccountAccess, jobId: string) {
   const job = await db.job.findFirst({ where: { AND: [visibleTo(access), { id: jobId }] }, include: jobInclude });
   if (!job) throw new HttpError(404, "Job not found");
   return job;

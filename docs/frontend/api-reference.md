@@ -1597,6 +1597,28 @@ For the owner and admins, and the lead hiring manager who leads it. Only drafts 
 - `409`: The job isn't a draft: close it instead. `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `GET /v1/accounts/{accountId}/jobs/{jobId}/stages`
+
+**A job's stages** · needs `Authorization: Bearer <access token>`
+
+For anyone who can see the job. A job starts with a copy of its account's pipeline template; changing the template later doesn't change it.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job's stages, in order. Returns [JobStageList](#schema-jobstagelist).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
+- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.
@@ -2063,6 +2085,25 @@ One of, option 2:
 | `externalUrl` | string \| null | yes |  |
 | `createdAt` | string (date-time) | yes |  |
 | `updatedAt` | string (date-time) | yes |  |
+
+<a id="schema-jobstage"></a>
+
+### JobStage
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `name` | string | yes |  |
+| `type` | `"applied"` \| `"screening"` \| `"shortlisted"` \| `"assessment"` \| `"interview"` \| `"offer"` \| `"hired"` \| `"rejected"` \| `"withdrawn"` \| `"other"` | yes | What the stage is, whatever its name: it decides what job seekers see and how reports count it. Never changes. |
+| `scheduling` | `"fixed_time"` \| `"pick_slot"` \| null | yes | For interview stages: `fixed_time` (the recruiter sets the time) or `pick_slot` (the candidate picks one of the times offered). `null` for other stages. |
+
+<a id="schema-jobstagelist"></a>
+
+### JobStageList
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [JobStage](#schema-jobstage)[] | yes | In order: the `applied` stage first; `hired`, `rejected` and `withdrawn` last. |
 
 <a id="schema-jobsummary"></a>
 

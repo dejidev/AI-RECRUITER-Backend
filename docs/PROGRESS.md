@@ -18,7 +18,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Each job's stages: the table, a copy of the template for every job, and listing them | Planned | |
+| 1. Each job's stages: the table, a copy of the template for every job, and listing them | Done | `JobStage` (migration `add_job_stages`): a new job gets a copy of its account's pipeline template (`services/stages.service.ts`), and jobs made before the migration got one from it; changing the template later doesn't change existing jobs. Interview stages say how they're scheduled (`fixed_time` to start with, or `pick_slot`); no other stage does. The database keeps the rules: names trimmed and unique in any case; a stage's type never changes; and, checked when each transaction ends so stages can swap places, 4 to 20 stages numbered from 0 with no gaps, the one `applied` stage first and `hired`, `rejected` and `withdrawn` last, once each. `GET …/jobs/{jobId}/stages` for anyone who can see the job. Tests: `test/stages.test.ts`. |
 | 2. Changing stages: add, rename, schedule, reorder and delete, within the rules | Planned | |
 | 3. Screening questions | Planned | |
 | 4. The job team, and the jobs team members see | Planned | |

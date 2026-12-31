@@ -33,7 +33,7 @@ const cannotEdit = errorResponse(
   "CannotEditJobs",
   "The caller is a team member (only the owner, admins and a job's lead edit it), or a lead hiring manager handing the job to another lead: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
 );
-const jobNotFound = errorResponse(
+export const jobNotFound = errorResponse(
   "JobNotFound",
   "No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.",
 );

@@ -658,6 +658,7 @@ model Job {
   employmentType     EmploymentType?
   workArrangement    WorkArrangement?
   locations          JobLocation[]
+  stages             JobStage[]
   /// For remote and hybrid jobs: the countries people may work from (ISO 3166-1 alpha-2).
   /// Empty means anywhere.
   remoteCountries    String[]         @default([])
@@ -714,4 +715,48 @@ model JobLocation {
 
   @@id([jobId, locationId])
   @@index([locationId])
+}
+
+/// What a stage is, whatever its name: it decides what job seekers see and how reports count it.
+/// The same types as the pipeline template (src/lib/pipeline.ts).
+enum StageType {
+  applied
+  screening
+  shortlisted
+  assessment
+  interview
+  offer
+  hired
+  rejected
+  withdrawn
+  other
+}
+
+/// How an interview stage's interviews are scheduled (milestone 31).
+enum InterviewScheduling {
+  /// The recruiter sets the time.
+  fixed_time
+  /// The candidate picks one of the times offered.
+  pick_slot
+}
+
+/// One of a job's hiring stages: a copy of the account's pipeline template when the job is
+/// made, then changed as the job needs. A trigger checks the whole pipeline at the end of each
+/// transaction: the one applied stage first; hired, rejected and withdrawn last; 4 to 20
+/// stages, numbered from 0 with no gaps. Change them only through src/services/stages.service.ts.
+model JobStage {
+  id         String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  jobId      String               @db.Uuid
+  job        Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  /// 0 for the first. Unique within the job, checked at the end of each transaction, so
+  /// stages can swap places.
+  position   Int                  @db.SmallInt
+  /// Unique within the job in any case.
+  name       String
+  /// Never changes once the stage exists.
+  type       StageType
+  /// For interview stages, and only them.
+  scheduling InterviewScheduling?
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
 }

@@ -1,12 +1,12 @@
-import { Prisma } from "../generated/prisma/client.js";
+import { Prisma, type HiringAccount } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { DEFAULT_STAGES, type PipelineStage } from "../lib/pipeline.js";
 import type { AccountAccess } from "../middleware/account.js";
 import { stagesField } from "../schemas/pipeline-template.schema.js";
 
 /*
- * The stages new jobs start with (milestone 18 copies them into each job). Null in the
- * database means the defaults, so a better default reaches every account that kept it.
+ * The stages new jobs start with: each job gets its own copy (services/stages.service.ts). Null
+ * in the database means the defaults, so a better default reaches every account that kept it.
  */
 
 function templateView(stored: Prisma.JsonValue | null) {
@@ -17,6 +17,11 @@ function templateView(stored: Prisma.JsonValue | null) {
 
 const sameAsDefault = (stages: PipelineStage[]) =>
   stages.length === DEFAULT_STAGES.length && stages.every((s, i) => s.name === DEFAULT_STAGES[i]!.name && s.type === DEFAULT_STAGES[i]!.type);
+
+/** The stages a new job in this account starts with. */
+export function templateStages(account: HiringAccount): PipelineStage[] {
+  return templateView(account.pipelineTemplate).stages;
+}
 
 export function getPipelineTemplate(access: AccountAccess) {
   return templateView(access.account.pipelineTemplate);
