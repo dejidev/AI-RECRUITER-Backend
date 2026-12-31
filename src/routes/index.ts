@@ -9,6 +9,7 @@ import { accountJoinRequestsRouter, myJoinRequestsRouter } from "./join-requests
 import { meRouter } from "./me.routes.js";
 import { metaRouter } from "./meta.routes.js";
 import { pipelineTemplateRouter } from "./pipeline-template.routes.js";
+import { questionsRouter } from "./questions.routes.js";
 import { stagesRouter } from "./stages.routes.js";
 import { invitationsRouter, teamRouter } from "./team.routes.js";
 
@@ -28,6 +29,7 @@ v1Router.use("/accounts/:accountId/join-requests", accountJoinRequestsRouter);
 v1Router.use("/accounts/:accountId/clients", clientsRouter);
 v1Router.use("/accounts/:accountId/pipeline-template", pipelineTemplateRouter);
 v1Router.use("/accounts/:accountId/jobs/:jobId/stages", stagesRouter);
+v1Router.use("/accounts/:accountId/jobs/:jobId/questions", questionsRouter);
 v1Router.use("/accounts/:accountId/jobs", jobsRouter);
 v1Router.use("/invitations", invitationsRouter);
 v1Router.use("/join-requests", myJoinRequestsRouter);

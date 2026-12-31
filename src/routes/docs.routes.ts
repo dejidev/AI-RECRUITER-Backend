@@ -14,6 +14,7 @@ import { clientPaths } from "./clients.routes.js";
 import { jobPaths } from "./jobs.routes.js";
 import { joinRequestPaths } from "./join-requests.routes.js";
 import { pipelineTemplatePaths } from "./pipeline-template.routes.js";
+import { questionPaths } from "./questions.routes.js";
 import { stagePaths } from "./stages.routes.js";
 import { teamPaths } from "./team.routes.js";
 
@@ -69,7 +70,7 @@ export const openApiDocument = createDocument({
     { name: "Lists", description: "Categories, locations and skill names for job forms and search filters." },
     { name: "Admin", description: "Tools for platform staff. Each needs a staff permission." },
   ],
-  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...jobPaths, ...stagePaths, ...metaPaths, ...adminPaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...jobPaths, ...stagePaths, ...questionPaths, ...metaPaths, ...adminPaths },
   components: {
     securitySchemes: {
       bearerAuth: {

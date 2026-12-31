@@ -1723,6 +1723,54 @@ For the owner and admins, and the lead hiring manager who leads the job. Any sta
 - `409`: The stage is one of the four every job has: rename it instead. `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `GET /v1/accounts/{accountId}/jobs/{jobId}/questions`
+
+**A job's screening questions** · needs `Authorization: Bearer <access token>`
+
+For anyone who can see the job. In the order applicants see them.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job's questions. Returns [ScreeningQuestionList](#schema-screeningquestionlist).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
+- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `PUT /v1/accounts/{accountId}/jobs/{jobId}/questions`
+
+**Set a job's screening questions** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads the job. Replaces the list: questions sent with an `id` keep it (their type can't change), new ones get one, and the job's other questions are deleted. Answers the questions afterwards.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[SetScreeningQuestions](#schema-setscreeningquestions)
+
+**Responses**
+
+- `200`: The job's questions, in order. Returns [ScreeningQuestionList](#schema-screeningquestionlist).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `questions.2.acceptedAnswers.0` for an answer that isn't one of the options, `questions.1.id` for an id that isn't one of this job's questions, or `questions.1.type` for a kept question whose type changed.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and a job's lead set its questions): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.
@@ -2391,6 +2439,27 @@ What a list of jobs shows. `GET` one job for every field.
 | --- | --- | --- | --- |
 | `stageIds` | string (id)[] | yes | Every stage of the job, once each, in the new order. The four fixed stages stay where they are: `applied` first, then `hired`, `rejected` and `withdrawn` last in their current order. 0–20 items |
 
+<a id="schema-screeningquestion"></a>
+
+### ScreeningQuestion
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `prompt` | string | yes | What applicants are asked. Unique within the job, in any case. 1–300 characters |
+| `type` | `"yes_no"` \| `"single_choice"` \| `"multiple_choice"` \| `"short_text"` | yes | `yes_no`; `single_choice` (one of the options); `multiple_choice` (any number of them); `short_text` (up to 500 characters). Never changes. |
+| `required` | boolean | yes | Whether applicants must answer. |
+| `options` | string[] | yes | For the two choice types, 2 to 10, unique in any case; empty for the others. |
+| `acceptedAnswers` | string[] | yes | A dealbreaker: the answers that pass. Empty when there's none. Only on required questions, and never on short text. For `yes_no`, `["yes"]` or `["no"]`; for the choice types, some of the options but not all (a `multiple_choice` applicant passes by picking at least one). |
+
+<a id="schema-screeningquestionlist"></a>
+
+### ScreeningQuestionList
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [ScreeningQuestion](#schema-screeningquestion)[] | yes | In the order applicants see them. |
+
 <a id="schema-sendinvitation"></a>
 
 ### SendInvitation
@@ -2422,6 +2491,22 @@ What a list of jobs shows. `GET` one job for every field.
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `stages` | [PipelineStage](#schema-pipelinestage)[] | yes | In order. The first is the one `applied` stage; the last three are `hired`, `rejected` and `withdrawn` in any order; at most 20; names unique in any case. 4–20 items |
+
+<a id="schema-setscreeningquestions"></a>
+
+### SetScreeningQuestions
+
+Replaces the job's questions. Questions sent with an `id` keep it; the job's other questions are deleted.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `questions` | object[] | yes | Every question the job should have, in order; at most 10. `[]` removes them all. 0–10 items |
+| `questions[].id` | string (id) | no | To keep one of the job's questions (and the answers it gets later). Leave out for a new question. |
+| `questions[].prompt` | string | yes | What applicants are asked. Unique within the job, in any case. 1–300 characters |
+| `questions[].type` | `"yes_no"` \| `"single_choice"` \| `"multiple_choice"` \| `"short_text"` | yes | `yes_no`; `single_choice` (one of the options); `multiple_choice` (any number of them); `short_text` (up to 500 characters). Never changes. |
+| `questions[].required` | boolean | no | Whether applicants must answer. `true` unless sent. default `true` |
+| `questions[].options` | string[] | no | For the two choice types, 2 to 10, unique in any case; empty for the others. 0–10 items; default `[]` |
+| `questions[].acceptedAnswers` | string[] | no | A dealbreaker: the answers that pass. Empty when there's none. Only on required questions, and never on short text. For `yes_no`, `["yes"]` or `["no"]`; for the choice types, some of the options but not all (a `multiple_choice` applicant passes by picking at least one). 0–10 items; default `[]` |
 
 <a id="schema-signedin"></a>
 
