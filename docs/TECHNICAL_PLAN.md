@@ -549,7 +549,7 @@ The worker is a second process from the same codebase (`src/worker.ts`, `npm run
 | # | Milestone | Done when |
 | --- | --- | --- |
 | 17 | Job drafts with every field; seeded categories, skills and Nigerian locations; list endpoints | A lead can create and edit a full draft |
-| 18 | Screening questions, stages and the job team | Stages can be added, reordered and deleted, moving candidates safely |
+| 18 | Screening questions, stages and the job team | Stages can be added, renamed, reordered and deleted, within the rules |
 | 19 | Job lifecycle: publish, review queue, scam check, pause, close, duplicate, automatic expiry | Each status change is tested, including expiry by the worker |
 | 20 | Public job board: search, job page, employer page, reporting a job | Search filters return the right jobs |
 
@@ -564,7 +564,7 @@ The worker is a second process from the same codebase (`src/worker.ts`, `npm run
 
 | # | Milestone | Done when |
 | --- | --- | --- |
-| 23 | Applicants: list with filters, detail, moving between stages with history, rejecting, bulk actions | A recruiter moves a candidate from Applied to Hired |
+| 23 | Applicants: list with filters, detail, moving between stages with history, rejecting, bulk actions; deleting a stage moves its candidates to a chosen one | A recruiter moves a candidate from Applied to Hired |
 | 24 | Working with candidates: notes, ratings, tags, resume download links, candidate records | Team members see only the jobs they're assigned to |
 | 25 | CV import: many files or a zip, invitation emails, opt-out | An imported candidate can opt out and is removed |
 | 26 | In-app notifications and basic analytics | The funnel numbers match the test data |

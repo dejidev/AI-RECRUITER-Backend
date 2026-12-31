@@ -2,31 +2,27 @@
 
 Where the rebuild stands. Update this file in the same commit as the work it describes. The milestones and their "done when" tests are in [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md#milestones).
 
-## Current: milestone 17, job drafts
+## Current: milestone 18, stages, screening questions and the job team
 
-Branch: `milestone-17-job-drafts`, from `master`.
+Branch: `milestone-18-stages-questions-team`, from `master`.
 
-**Done when:** a lead can create and edit a full draft.
+**Done when:** a job's stages can be added, renamed, reordered and deleted, always within the rules. (The plan also said "moving candidates safely": candidates arrive with applications, so moving a deleted stage's candidates moves to milestone 23, which adds them.)
 
 Decisions for this milestone:
 
-- **Categories, skills and locations are tables, filled by a migration**, so every database (test, `dev`, production) has the same lists from the start; staff edit them in milestone 36. Categories cover domestic and blue-collar work as well as office roles. Locations are Nigeria's 36 states and the FCT, each with its main cities and areas, keyed by country code (`NG`): adding a country is adding rows.
-- **A job's skills are free tags** (up to 30, matched in any case), as seekers' will be; the skills table only suggests names while typing.
-- **Everything but the title is optional in a draft**, so a long form can be saved half done. Publishing (milestone 19) checks that a job is complete.
-- **Leads and above create jobs**; team members can't. Each job has a lead, who runs it: a lead's jobs are their own, and the owner and admins can make a job for any lead or for themselves. The owner and admins see and edit every job, a lead the jobs they lead; team members see the jobs they're put on (milestone 18).
-- **Pay is in whole units of the job's currency** (naira unless set; ISO 4217 codes): a minimum and maximum per hour, day, week, month or year, and whether to show it.
-- **Apply mode:** on the platform, an external link (`https` only), or private (not listed; for candidates the recruiter brings in).
-- **An agency names one of its clients for a job**, or none. A client that jobs name can't be deleted, so a job never loses its client.
-- **A removed or departing lead's jobs pass on:** to whoever removed them, or to the owner when the lead leaves.
-- **Only drafts can be deleted**; published jobs are closed instead (milestone 19).
+- **Each job gets its own copy of the pipeline template** when it's created, so changing the template never changes existing jobs, and changing a job's stages never changes the template. Jobs made before this milestone get their account's template (or the defaults) from the migration.
+- **A job's stages keep the template's rules**: the one `applied` stage first; `hired`, `rejected` and `withdrawn` last, once each; 4 to 20 stages; names unique in any case. Those four are fixed: they can be renamed, not moved past the rules or deleted. Stages between them can be added anywhere between, renamed, reordered and deleted. A stage's type never changes once it exists (seekers' statuses and reports depend on it); to change one, add a stage and delete the old one. Changes to one job's stages wait for each other (the job's row is locked), so two people editing at once can't break the rules.
+- **Interview stages say how they're scheduled**: `fixed_time` (the recruiter sets a time; the default) or `pick_slot` (the candidate picks one of the times offered). Milestone 31 uses it.
+- **Screening questions**: up to 10 a job, each yes/no, multiple choice (one answer or several) or short text (answers up to 500 characters), and required or optional. A yes/no or multiple choice question becomes a dealbreaker by listing the answers that are accepted: applicants who answer otherwise are rejected automatically when applying arrives (milestone 22). Short text can't be a dealbreaker. Saving replaces the whole list, but a question sent with its id keeps that id, so answers stay linked to it.
+- **The job team** is who works on a job besides its lead: team members, and other lead hiring managers. The owner and admins see every job anyway. The job's lead, the owner and admins choose it; at most 50 people. Team members see the jobs they're on; a lead on another lead's job sees it too. Neither edits it. A removed member leaves every team.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Categories, skills and Nigerian locations, and their lists | Done | `GET /v1/meta/categories`, `/locations` and `/skills` in `services/meta.service.ts`: public, cached for an hour, 300 a minute per IP address. Migration `add_categories_locations_skills` creates and fills `Category` (38, with slug ids such as `domestic-work`), `Location` (the 37 states by ISO 3166-2 code, such as `NG-LA`, and 211 cities and areas, such as `NG-LA-ikeja`; a check keeps it to two levels) and `Skill` (223 suggestions); names are unique in any case. Sorted in code, so the order doesn't depend on the database's collation. Tests: `test/meta.test.ts`. |
-| 2. Creating a draft: the job and every field | Done | `POST /v1/accounts/{id}/jobs` in `services/jobs.service.ts` (new permissions `jobs.create`: leads and above; `jobs.manage-all`: the owner and admins, who may name a lead hiring manager as the lead). `Job` and `JobLocation` (migration `add_jobs`): every field in the scope but screening questions, stages and the team (milestone 18). Checks on every field (two SQL functions keep text lists trimmed, short and, for tags, unique in any case); triggers keep the lead an owner, admin or lead in the account, the client the agency's own, and at most 10 locations, and stop a member who leads jobs becoming a team member. The lead and client keys are `NO ACTION`, so deleting a whole account still works. Tests: `test/jobs.test.ts`. |
-| 3. Reading, listing and editing jobs | Done | `GET …/jobs` (paged, newest first; filters `status`, `leadId`, `clientId`; a short summary per job), `GET` and `PATCH …/jobs/{jobId}`. The owner and admins see and edit every job and can hand one to a lead hiring manager or themselves; a lead sees and edits the jobs they lead; team members see none until milestone 18. A job the caller can't see is a `404`. Only the fields sent change, a list replaces the old one, and changing `workArrangement` or `applyMode` clears the fields that depend on it unless they're sent too. Same test file. |
-| 4. Deleting drafts; clients in use; a departing lead's jobs | Done | `DELETE …/jobs/{jobId}` for drafts only (`409` otherwise), by whoever may edit the job. Deleting a client that jobs name is a `409` saying how many. `passJobs` (in `services/jobs.service.ts`) runs in the same transaction as removing a member (their jobs go to whoever removed them), leaving (to the owner) and a role change to team member (to whoever changed it); the database refuses those changes while the member still leads jobs. Same test file. |
-| 5. Docs, and the "done when" test | Done | The plan's data model and job endpoints say what was built; the README covers jobs and the lists; the frontend guide has a new page, `docs/frontend/09-jobs.md`, and its role table, team page and roadmap are updated. The "done when" test in `test/jobs.test.ts`: a lead creates a draft with every field, then changes every field in one edit. Migrations applied to `dev`. |
+| 1. Each job's stages: the table, a copy of the template for every job, and listing them | Planned | |
+| 2. Changing stages: add, rename, schedule, reorder and delete, within the rules | Planned | |
+| 3. Screening questions | Planned | |
+| 4. The job team, and the jobs team members see | Planned | |
+| 5. Docs, and the "done when" test | Planned | |
 
 ## Notes for later
 
@@ -55,6 +51,30 @@ Decisions for this milestone:
 - **`sslmode` warning:** the `pg` driver warns that `sslmode=require` will mean weaker certificate checks in its next major version. Before upgrading to `pg` 9, change the URLs to `sslmode=verify-full`.
 
 ## Completed milestones
+
+### Milestone 17, job drafts
+
+Merged into `master` on 31 December 2026 after CI passed on the branch with all 255 tests. The "done when" test held: a lead creates a draft with every field and then changes every field (table below). Along the way, the API reference for the frontend gained a script (`npm run docs:api`), and browsers can read `Retry-After`.
+
+Decisions for this milestone:
+
+- **Categories, skills and locations are tables, filled by a migration**, so every database (test, `dev`, production) has the same lists from the start; staff edit them in milestone 36. Categories cover domestic and blue-collar work as well as office roles. Locations are Nigeria's 36 states and the FCT, each with its main cities and areas, keyed by country code (`NG`): adding a country is adding rows.
+- **A job's skills are free tags** (up to 30, matched in any case), as seekers' will be; the skills table only suggests names while typing.
+- **Everything but the title is optional in a draft**, so a long form can be saved half done. Publishing (milestone 19) checks that a job is complete.
+- **Leads and above create jobs**; team members can't. Each job has a lead, who runs it: a lead's jobs are their own, and the owner and admins can make a job for any lead or for themselves. The owner and admins see and edit every job, a lead the jobs they lead; team members see the jobs they're put on (milestone 18).
+- **Pay is in whole units of the job's currency** (naira unless set; ISO 4217 codes): a minimum and maximum per hour, day, week, month or year, and whether to show it.
+- **Apply mode:** on the platform, an external link (`https` only), or private (not listed; for candidates the recruiter brings in).
+- **An agency names one of its clients for a job**, or none. A client that jobs name can't be deleted, so a job never loses its client.
+- **A removed or departing lead's jobs pass on:** to whoever removed them, or to the owner when the lead leaves.
+- **Only drafts can be deleted**; published jobs are closed instead (milestone 19).
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| 1. Categories, skills and Nigerian locations, and their lists | Done | `GET /v1/meta/categories`, `/locations` and `/skills` in `services/meta.service.ts`: public, cached for an hour, 300 a minute per IP address. Migration `add_categories_locations_skills` creates and fills `Category` (38, with slug ids such as `domestic-work`), `Location` (the 37 states by ISO 3166-2 code, such as `NG-LA`, and 211 cities and areas, such as `NG-LA-ikeja`; a check keeps it to two levels) and `Skill` (223 suggestions); names are unique in any case. Sorted in code, so the order doesn't depend on the database's collation. Tests: `test/meta.test.ts`. |
+| 2. Creating a draft: the job and every field | Done | `POST /v1/accounts/{id}/jobs` in `services/jobs.service.ts` (new permissions `jobs.create`: leads and above; `jobs.manage-all`: the owner and admins, who may name a lead hiring manager as the lead). `Job` and `JobLocation` (migration `add_jobs`): every field in the scope but screening questions, stages and the team (milestone 18). Checks on every field (two SQL functions keep text lists trimmed, short and, for tags, unique in any case); triggers keep the lead an owner, admin or lead in the account, the client the agency's own, and at most 10 locations, and stop a member who leads jobs becoming a team member. The lead and client keys are `NO ACTION`, so deleting a whole account still works. Tests: `test/jobs.test.ts`. |
+| 3. Reading, listing and editing jobs | Done | `GET …/jobs` (paged, newest first; filters `status`, `leadId`, `clientId`; a short summary per job), `GET` and `PATCH …/jobs/{jobId}`. The owner and admins see and edit every job and can hand one to a lead hiring manager or themselves; a lead sees and edits the jobs they lead; team members see none until milestone 18. A job the caller can't see is a `404`. Only the fields sent change, a list replaces the old one, and changing `workArrangement` or `applyMode` clears the fields that depend on it unless they're sent too. Same test file. |
+| 4. Deleting drafts; clients in use; a departing lead's jobs | Done | `DELETE …/jobs/{jobId}` for drafts only (`409` otherwise), by whoever may edit the job. Deleting a client that jobs name is a `409` saying how many. `passJobs` (in `services/jobs.service.ts`) runs in the same transaction as removing a member (their jobs go to whoever removed them), leaving (to the owner) and a role change to team member (to whoever changed it); the database refuses those changes while the member still leads jobs. Same test file. |
+| 5. Docs, and the "done when" test | Done | The plan's data model and job endpoints say what was built; the README covers jobs and the lists; the frontend guide has a new page, `docs/frontend/09-jobs.md`, and its role table, team page and roadmap are updated. The "done when" test in `test/jobs.test.ts`: a lead creates a draft with every field, then changes every field in one edit. Migrations applied to `dev`. |
 
 ### Milestone 16, joining and verification
 
