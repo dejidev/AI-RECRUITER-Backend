@@ -4,7 +4,7 @@ import { fieldError, HttpError } from "../lib/http.js";
 import { FINAL_STAGE_TYPES, MAX_STAGES } from "../lib/pipeline.js";
 import type { AccountAccess } from "../middleware/account.js";
 import { ONLY_INTERVIEWS, type AddStageInput, type UpdateStageInput } from "../schemas/stages.schema.js";
-import { findJob } from "./jobs.service.js";
+import { findEditableJob, findJob } from "./jobs.service.js";
 import { templateStages } from "./pipeline-template.service.js";
 
 /*
@@ -45,7 +45,7 @@ const nameTaken = () => fieldError("name", "is used by another stage");
  * until the change is saved, so changes to one job's stages happen one at a time.
  */
 async function changeStages(access: AccountAccess, jobId: string, change: (tx: Tx, stages: JobStage[], jobId: string) => Promise<void>) {
-  const job = await findJob(access, jobId);
+  const job = await findEditableJob(access, jobId);
   try {
     return await db.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Job" WHERE "id" = ${job.id}::uuid FOR UPDATE`;

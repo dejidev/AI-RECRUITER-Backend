@@ -31,14 +31,19 @@ const invalidJob = errorResponse(
 
 const cannotEdit = errorResponse(
   "CannotEditJobs",
-  "The caller is a team member (only the owner, admins and a job's lead edit it), or a lead hiring manager handing the job to another lead: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
+  "Only the owner, admins and a job's lead edit it: the caller is a team member, a lead hiring manager who's only on the job's team, or a lead hiring manager handing the job to another lead. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
+);
+/** For changes to a job's stages, questions and team. */
+export const cannotChangeJob = errorResponse(
+  "CannotChangeJob",
+  "Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
 );
 export const jobNotFound = errorResponse(
   "JobNotFound",
-  "No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.",
+  "No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.",
 );
 const whoSees =
-  "The owner and admins see every job; a lead hiring manager sees the jobs they lead. Team members see the jobs they're put on (from milestone 18).";
+  "The owner and admins see every job; others see the jobs they lead and the jobs whose team they're on.";
 
 export const jobPaths: ZodOpenApiPathsObject = {
   "/v1/accounts/{accountId}/jobs": {

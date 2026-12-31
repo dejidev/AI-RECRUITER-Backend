@@ -6,7 +6,7 @@ import { requireAccountPermission } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { jobParams } from "../schemas/jobs.schema.js";
 import { questionListBody, setQuestionsBody } from "../schemas/questions.schema.js";
-import { jobNotFound } from "./jobs.routes.js";
+import { cannotChangeJob, jobNotFound } from "./jobs.routes.js";
 
 /** A job's screening questions, under /v1/accounts/:accountId/jobs/:jobId/questions. */
 export const questionsRouter = Router({ mergeParams: true });
@@ -49,10 +49,7 @@ export const questionPaths: ZodOpenApiPathsObject = {
           "The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `questions.2.acceptedAnswers.0` for an answer that isn't one of the options, `questions.1.id` for an id that isn't one of this job's questions, or `questions.1.type` for a kept question whose type changed.",
         ),
         401: errorResponses.unauthenticated,
-        403: errorResponse(
-          "CannotEditQuestions",
-          "The caller is a team member (only the owner, admins and a job's lead set its questions): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
-        ),
+        403: cannotChangeJob,
         404: jobNotFound,
         500: errorResponses.internalError,
       },

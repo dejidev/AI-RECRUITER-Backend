@@ -10,7 +10,7 @@ import { stagesForNewJob } from "./stages.service.js";
 /*
  * Jobs. Leads and above create them; each has a lead who runs it. The owner and admins see
  * and edit every job and choose its lead; a lead hiring manager runs the jobs they lead.
- * Team members see the jobs they're put on, from milestone 18.
+ * Members on a job's team (team members and other leads) see it but don't edit it.
  */
 
 const jobInclude = {
@@ -196,20 +196,36 @@ export async function createJob(access: AccountAccess, input: CreateJobInput) {
 }
 
 /**
- * The jobs the caller may see: every job for the owner and admins, the jobs a lead hiring
- * manager leads, and none for team members until milestone 18 puts them on jobs.
+ * The jobs the caller may see: every job for the owner and admins; for others, the jobs they
+ * lead and the jobs whose team they're on (services/job-team.service.ts).
  */
 function visibleTo(access: AccountAccess): Prisma.JobWhereInput {
   const inAccount = { accountId: access.account.id };
   if (can(access.role, "jobs.manage-all")) return inAccount;
-  if (can(access.role, "jobs.create")) return { ...inAccount, leadId: access.membershipId };
-  return { ...inAccount, id: { in: [] } };
+  const onTeam = { team: { some: { membershipId: access.membershipId } } };
+  if (can(access.role, "jobs.create")) return { ...inAccount, OR: [{ leadId: access.membershipId }, onTeam] };
+  return { ...inAccount, ...onTeam };
 }
 
 /** A job the caller may see. Any other is a 404, as if it didn't exist. */
 export async function findJob(access: AccountAccess, jobId: string) {
   const job = await db.job.findFirst({ where: { AND: [visibleTo(access), { id: jobId }] }, include: jobInclude });
   if (!job) throw new HttpError(404, "Job not found");
+  return job;
+}
+
+/** Whether the caller edits this job: the owner and admins, and its lead. Its team only sees it. */
+export function canEditJob(access: AccountAccess, job: { leadId: string }) {
+  return can(access.role, "jobs.manage-all") || job.leadId === access.membershipId;
+}
+
+/**
+ * A job the caller may edit, with its stages, questions and team. One they only see (they're
+ * on its team) is a 403; one they can't see is a 404.
+ */
+export async function findEditableJob(access: AccountAccess, jobId: string) {
+  const job = await findJob(access, jobId);
+  if (!canEditJob(access, job)) throw new HttpError(403, "Only the job's lead, the owner and admins change it");
   return job;
 }
 
@@ -235,7 +251,7 @@ export async function listJobs(access: AccountAccess, query: JobListQuery) {
  * jobs have a link.
  */
 export async function updateJob(access: AccountAccess, jobId: string, input: UpdateJobInput) {
-  const job = await findJob(access, jobId);
+  const job = await findEditableJob(access, jobId);
   const { leadId, clientId, categoryId, locationIds, ...fields } = input;
 
   const workArrangement = fields.workArrangement === undefined ? job.workArrangement : fields.workArrangement;
@@ -280,7 +296,7 @@ function dayToDate(day: string | null) {
 
 /** Deletes a draft. Published jobs are closed instead (milestone 19), so their history stays. */
 export async function deleteJob(access: AccountAccess, jobId: string) {
-  const job = await findJob(access, jobId);
+  const job = await findEditableJob(access, jobId);
   const notDraft = new HttpError(409, "Only drafts can be deleted: close a published job instead");
   if (job.status !== "draft") throw notDraft;
   const { count } = await db.job.deleteMany({ where: { id: job.id, status: "draft" } });

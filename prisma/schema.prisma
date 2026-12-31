@@ -379,22 +379,23 @@ enum AccountRole {
 
 /// One person in one hiring account. Each account has exactly one owner.
 model Membership {
-  id                String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  accountId         String        @db.Uuid
-  account           HiringAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  userId            String        @db.Uuid
-  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId         String          @db.Uuid
+  account           HiringAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId            String          @db.Uuid
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   role              AccountRole
   /// For a team member: the lead hiring manager they report to, a lead in the same account
   /// (a trigger checks both). Cleared when the lead leaves or gets another role.
-  leadId            String?       @db.Uuid
-  lead              Membership?   @relation("Leads", fields: [leadId], references: [id], onDelete: SetNull)
-  team              Membership[]  @relation("Leads")
-  invitationsSent   Invitation[]  @relation("InvitationsSent")
-  invitationsAsLead Invitation[]  @relation("InvitationLead")
-  jobsLed           Job[]         @relation("JobLead")
-  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+  leadId            String?         @db.Uuid
+  lead              Membership?     @relation("Leads", fields: [leadId], references: [id], onDelete: SetNull)
+  team              Membership[]    @relation("Leads")
+  invitationsSent   Invitation[]    @relation("InvitationsSent")
+  invitationsAsLead Invitation[]    @relation("InvitationLead")
+  jobsLed           Job[]           @relation("JobLead")
+  jobTeams          JobTeamMember[]
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
 
   @@unique([accountId, userId])
   @@index([userId])
@@ -660,6 +661,7 @@ model Job {
   locations          JobLocation[]
   stages             JobStage[]
   questions          ScreeningQuestion[]
+  team               JobTeamMember[]
   /// For remote and hybrid jobs: the countries people may work from (ISO 3166-1 alpha-2).
   /// Empty means anywhere.
   remoteCountries    String[]            @default([])
@@ -760,6 +762,20 @@ model JobStage {
   scheduling InterviewScheduling?
   createdAt  DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+}
+
+/// A member who works on a job without leading it: a team member or another lead hiring
+/// manager in the account. They see the job but don't edit it. Removing the member takes them
+/// off every team; a member who becomes the job's lead leaves its team. At most 50 a job.
+model JobTeamMember {
+  jobId        String     @db.Uuid
+  job          Job        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  membershipId String     @db.Uuid
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@id([jobId, membershipId])
+  @@index([membershipId])
 }
 
 /// How applicants answer a screening question.

@@ -6,7 +6,7 @@ import { requireAccountPermission } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { jobParams } from "../schemas/jobs.schema.js";
 import { addStageBody, jobStageListBody, reorderStagesBody, stageParams, updateStageBody } from "../schemas/stages.schema.js";
-import { jobNotFound } from "./jobs.routes.js";
+import { cannotChangeJob, jobNotFound } from "./jobs.routes.js";
 
 /** A job's stages, under /v1/accounts/:accountId/jobs/:jobId/stages. */
 export const stagesRouter = Router({ mergeParams: true });
@@ -24,10 +24,7 @@ const tags = ["Jobs"];
 const whoEdits = "For the owner and admins, and the lead hiring manager who leads the job.";
 const answersList = "Answers the job's stages afterwards, in order.";
 
-const cannotEdit = errorResponse(
-  "CannotEditStages",
-  "The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
-);
+const cannotEdit = cannotChangeJob;
 const stageNotFound = errorResponse(
   "StageNotFound",
   "No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.",

@@ -1468,7 +1468,7 @@ A hiring account's jobs, from draft to closed.
 
 **List jobs** · needs `Authorization: Bearer <access token>`
 
-For any member. The owner and admins see every job; a lead hiring manager sees the jobs they lead. Team members see the jobs they're put on (from milestone 18). Newest first.
+For any member. The owner and admins see every job; others see the jobs they lead and the jobs whose team they're on. Newest first.
 
 **Path parameters**
 
@@ -1530,7 +1530,7 @@ For the owner, admins and lead hiring managers. Only the title is required, so a
 
 **A job** · needs `Authorization: Bearer <access token>`
 
-Every field. The owner and admins see every job; a lead hiring manager sees the jobs they lead. Team members see the jobs they're put on (from milestone 18).
+Every field. The owner and admins see every job; others see the jobs they lead and the jobs whose team they're on.
 
 **Path parameters**
 
@@ -1545,7 +1545,7 @@ Every field. The owner and admins see every job; a lead hiring manager sees the 
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `PATCH /v1/accounts/{accountId}/jobs/{jobId}`
@@ -1570,8 +1570,8 @@ For the owner and admins, and the lead hiring manager who leads it. Only the fie
 - `200`: The changed job. Returns [Job](#schema-job).
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong, such as `locationIds.2` for an unknown location, `leadId` for someone who isn't a lead hiring manager here, `clientId` for a client of another agency, `remoteCountries` on an on-site job or `externalUrl` without `applyMode` `external`.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead edit it), or a lead hiring manager handing the job to another lead: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `403`: Only the owner, admins and a job's lead edit it: the caller is a team member, a lead hiring manager who's only on the job's team, or a lead hiring manager handing the job to another lead. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `DELETE /v1/accounts/{accountId}/jobs/{jobId}`
@@ -1592,8 +1592,8 @@ For the owner and admins, and the lead hiring manager who leads it. Only drafts 
 - `204`: Deleted.
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead edit it), or a lead hiring manager handing the job to another lead: `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `403`: Only the owner, admins and a job's lead edit it: the caller is a team member, a lead hiring manager who's only on the job's team, or a lead hiring manager handing the job to another lead. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `409`: The job isn't a draft: close it instead. `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
@@ -1616,7 +1616,7 @@ For anyone who can see the job. A job starts with a copy of its account's pipeli
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `POST /v1/accounts/{accountId}/jobs/{jobId}/stages`
@@ -1641,8 +1641,8 @@ For the owner and admins, and the lead hiring manager who leads the job. A job h
 - `201`: Added. Returns [JobStageList](#schema-jobstagelist).
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `name` for a name another stage uses (in any case), `position` outside the stages that can move, or `scheduling` on a stage that isn't an interview.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `409`: The job already has 20 stages: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
@@ -1668,8 +1668,8 @@ For the owner and admins, and the lead hiring manager who leads the job. Send ev
 - `200`: The stages in their new order. Returns [JobStageList](#schema-jobstagelist).
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `stageIds` when it doesn't list every stage of the job once, or moves `applied`, `hired`, `rejected` or `withdrawn`.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `PATCH /v1/accounts/{accountId}/jobs/{jobId}/stages/{stageId}`
@@ -1695,7 +1695,7 @@ For the owner and admins, and the lead hiring manager who leads the job. Answers
 - `200`: The job's stages, the change included. Returns [JobStageList](#schema-jobstagelist).
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `name` for a name another stage uses (in any case) or `scheduling` on a stage that isn't an interview.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
@@ -1718,7 +1718,7 @@ For the owner and admins, and the lead hiring manager who leads the job. Any sta
 - `204`: Deleted.
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.
 - `409`: The stage is one of the four every job has: rename it instead. `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
@@ -1742,7 +1742,7 @@ For anyone who can see the job. In the order applicants see them.
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `PUT /v1/accounts/{accountId}/jobs/{jobId}/questions`
@@ -1767,8 +1767,56 @@ For the owner and admins, and the lead hiring manager who leads the job. Replace
 - `200`: The job's questions, in order. Returns [ScreeningQuestionList](#schema-screeningquestionlist).
 - `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `questions.2.acceptedAnswers.0` for an answer that isn't one of the options, `questions.1.id` for an id that isn't one of this job's questions, or `questions.1.type` for a kept question whose type changed.
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
-- `403`: The caller is a team member (only the owner, admins and a job's lead set its questions): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
-- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/accounts/{accountId}/jobs/{jobId}/team`
+
+**A job's team** · needs `Authorization: Bearer <access token>`
+
+For anyone who can see the job. The team is the members who work on the job without leading it: they see it but don't edit it.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job's team, by name. Returns [JobTeam](#schema-jobteam).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The account is suspended or banned: `ACCOUNT_DISABLED`.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `PUT /v1/accounts/{accountId}/jobs/{jobId}/team`
+
+**Set a job's team** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads the job. Replaces the team: team members and lead hiring managers in the account, at most 50. Removing a member from the account takes them off every team; a member who becomes an admin leaves every team, and one who becomes the job's lead leaves its team. Answers the team afterwards.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[SetJobTeam](#schema-setjobteam)
+
+**Responses**
+
+- `200`: The job's team, by name. Returns [JobTeam](#schema-jobteam).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the id, such as `memberIds.2` for someone who isn't a member here, is the owner or an admin, or leads the job.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ## Lists
@@ -2303,6 +2351,24 @@ What a list of jobs shows. `GET` one job for every field.
 | `createdAt` | string (date-time) | yes |  |
 | `updatedAt` | string (date-time) | yes |  |
 
+<a id="schema-jobteam"></a>
+
+### JobTeam
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [JobTeamMember](#schema-jobteammember)[] | yes | By name. |
+
+<a id="schema-jobteammember"></a>
+
+### JobTeamMember
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `memberId` | string (id) | yes | A membership id, as in the account's member list. |
+| `name` | string | yes |  |
+| `role` | `"team_member"` \| `"lead_hiring_manager"` | yes |  |
+
 <a id="schema-joinrequest"></a>
 
 ### JoinRequest
@@ -2483,6 +2549,16 @@ What a list of jobs shows. `GET` one job for every field.
 | `signedInAt` | string (date-time) | yes |  |
 | `lastActiveAt` | string (date-time) | yes | When it last got a new access token: within about 15 minutes of its last use. |
 | `current` | boolean | yes | Whether this is the device making the request. |
+
+<a id="schema-setjobteam"></a>
+
+### SetJobTeam
+
+Replaces the job's team.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `memberIds` | string (id)[] | yes | Everyone who should be on the team, at most 50: team members and lead hiring managers in the account, but not the job's lead. The owner and admins see every job already. `[]` empties the team. 0–50 items |
 
 <a id="schema-setpipelinetemplate"></a>
 

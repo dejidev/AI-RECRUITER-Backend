@@ -3,7 +3,7 @@ import { db } from "../lib/db.js";
 import { fieldError, HttpError } from "../lib/http.js";
 import type { AccountAccess } from "../middleware/account.js";
 import type { QuestionInput } from "../schemas/questions.schema.js";
-import { findJob } from "./jobs.service.js";
+import { findEditableJob, findJob } from "./jobs.service.js";
 
 /*
  * A job's screening questions. The list is replaced as a whole; questions sent with an id keep
@@ -27,7 +27,7 @@ export async function listQuestions(access: AccountAccess, jobId: string) {
  * change is saved, as with stages.
  */
 export async function setQuestions(access: AccountAccess, jobId: string, questions: QuestionInput[]) {
-  const job = await findJob(access, jobId);
+  const job = await findEditableJob(access, jobId);
   try {
     return await save(job.id, questions);
   } catch (err) {
