@@ -142,3 +142,134 @@ test("the database keeps a job's stages within the rules", async () => {
   await db.job.delete({ where: { id: jobId } });
   assert.equal(await db.jobStage.count({ where: { jobId } }), 0, "a deleted job takes its stages with it");
 });
+
+const fieldOf = (res: { body: any }) => res.body?.error?.details?.[0]?.field as string | undefined;
+const listOf = (res: { body: unknown }) => jobStageListBody.parse(res.body).data;
+
+test("a job's lead and admins add, rename, schedule, reorder and delete its stages", async () => {
+  const { accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const admin = await signedInMember(api.base, emails, accountId, "admin");
+  const jobId = await newJob(accountId, lead.accessToken);
+  const path = stagesPath(accountId, jobId);
+
+  let res = await call(api.base, path, { token: lead.accessToken, body: { name: " Reference check ", type: "other" } });
+  assert.equal(res.status, 201);
+  let stages = listOf(res);
+  assert.deepEqual(
+    stages.map((s) => s.name),
+    ["Applied", "AI screened", "Shortlisted", "Assessment", "Interview", "Offer", "Reference check", "Hired", "Rejected", "Withdrawn"],
+    "just before hired, rejected and withdrawn unless placed",
+  );
+
+  res = await call(api.base, path, {
+    token: admin.accessToken,
+    body: { name: "Phone interview", type: "interview", scheduling: "pick_slot", position: 1 },
+  });
+  assert.equal(res.status, 201);
+  stages = listOf(res);
+  assert.deepEqual(stages[1], { id: stages[1]!.id, name: "Phone interview", type: "interview", scheduling: "pick_slot" });
+  const byName = (name: string) => stages.find((s) => s.name === name)!;
+
+  // Changes to one job's stages happen one at a time, so both land.
+  const both = await Promise.all(
+    ["Culture fit", "Trial day"].map((name) => call(api.base, path, { token: lead.accessToken, body: { name, type: "assessment", position: 2 } })),
+  );
+  assert.deepEqual(both.map((r) => r.status), [201, 201]);
+  assert.equal((await stagesOf(accountId, jobId, lead.accessToken)).length, 13);
+
+  res = await call(api.base, `${path}/${byName("Applied").id}`, { method: "PATCH", token: lead.accessToken, body: { name: "New" } });
+  assert.equal(res.status, 200, "the fixed stages can be renamed");
+  res = await call(api.base, `${path}/${byName("Interview").id}`, {
+    method: "PATCH",
+    token: lead.accessToken,
+    body: { name: "Panel interview", scheduling: "pick_slot" },
+  });
+  assert.equal(res.status, 200);
+  stages = listOf(res);
+  assert.equal(stages[0]!.name, "New");
+  assert.deepEqual(byName("Panel interview"), { id: byName("Panel interview").id, name: "Panel interview", type: "interview", scheduling: "pick_slot" });
+
+  const order = [stages[0]!, ...stages.slice(1, -3).reverse(), ...stages.slice(-3)].map((s) => s.id);
+  res = await call(api.base, `${path}/order`, { method: "PUT", token: lead.accessToken, body: { stageIds: order } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(listOf(res).map((s) => s.id), order);
+  assert.deepEqual((await stagesOf(accountId, jobId, lead.accessToken)).map((s) => s.id), order, "saved");
+
+  const gone = byName("Reference check").id;
+  res = await call(api.base, `${path}/${gone}`, { method: "DELETE", token: admin.accessToken });
+  assert.equal(res.status, 204);
+  assert.deepEqual(
+    (await stagesOf(accountId, jobId, lead.accessToken)).map((s) => s.id),
+    order.filter((id) => id !== gone),
+    "the stages after it move up",
+  );
+});
+
+test("changes to a job's stages keep the rules", async () => {
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const otherLead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+  const token = owner.accessToken;
+  const jobId = await newJob(accountId, token);
+  const fullJob = await newJob(accountId, token, "Cashier");
+  const path = stagesPath(accountId, jobId);
+  const stages = await stagesOf(accountId, jobId, token);
+  const ids = stages.map((s) => s.id);
+  const [applied, screening] = stages as [(typeof stages)[0], (typeof stages)[0]];
+  const [hired, rejected, withdrawn] = stages.slice(-3) as [typeof applied, typeof applied, typeof applied];
+  const otherStage = (await stagesOf(accountId, fullJob, token))[1]!;
+
+  for (const [body, field] of [
+    [{ name: "Second applied", type: "applied" }, "type"],
+    [{ name: "Hired again", type: "hired" }, "type"],
+    [{ name: "Offer call", type: "offer", scheduling: "fixed_time" }, "scheduling"],
+    [{ name: "ai SCREENED", type: "screening" }, "name"],
+    [{ name: "  ", type: "other" }, "name"],
+    [{ name: "x".repeat(41), type: "other" }, "name"],
+    [{ name: "First", type: "other", position: 0 }, "position"],
+    [{ name: "Last", type: "other", position: stages.length - 2 }, "position"],
+  ] as const) {
+    const res = await call(api.base, path, { token, body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(fieldOf(res), field, JSON.stringify(body));
+  }
+
+  // Fill the other job to 20 stages.
+  await db.$transaction([
+    db.jobStage.updateMany({ where: { jobId: fullJob, type: { in: ["hired", "rejected", "withdrawn"] } }, data: { position: { increment: 11 } } }),
+    db.jobStage.createMany({ data: Array.from({ length: 11 }, (_, i) => ({ jobId: fullJob, position: 6 + i, name: `Extra ${i}`, type: "other" as const })) }),
+  ]);
+  const tooMany = await call(api.base, stagesPath(accountId, fullJob), { token, body: { name: "One too many", type: "other" } });
+  assert.equal(tooMany.status, 409);
+
+  const patch = (stageId: string, body: object) => call(api.base, `${path}/${stageId}`, { method: "PATCH", token, body });
+  assert.equal(fieldOf(await patch(screening.id, { scheduling: "pick_slot" })), "scheduling", "only interviews are scheduled");
+  assert.equal(fieldOf(await patch(screening.id, { name: "HIRED" })), "name");
+  assert.equal((await patch(screening.id, { type: "other" })).status, 400, "a stage's type never changes");
+  assert.equal((await patch(otherStage.id, { name: "Moved" })).status, 404, "another job's stage");
+  assert.equal((await patch(screening.id, { name: "ai screened" })).status, 200, "a stage can change the case of its own name");
+
+  for (const [stageIds, why] of [
+    [ids.slice(1), "one missing"],
+    [[...ids.slice(0, -1), ids[1]], "one twice"],
+    [[...ids.slice(0, -1), otherStage.id], "another job's stage"],
+    [[ids[1], ids[0], ...ids.slice(2)], "applied moved"],
+    [[...ids.slice(0, -3), withdrawn.id, hired.id, rejected.id], "hired, rejected and withdrawn reordered"],
+  ] as const) {
+    const res = await call(api.base, `${path}/order`, { method: "PUT", token, body: { stageIds } });
+    assert.equal(res.status, 400, why);
+    assert.equal(fieldOf(res), "stageIds", why);
+  }
+
+  for (const fixed of [applied, hired, rejected, withdrawn]) {
+    assert.equal((await call(api.base, `${path}/${fixed.id}`, { method: "DELETE", token })).status, 409, fixed.name);
+  }
+  assert.equal((await call(api.base, `${path}/${otherStage.id}`, { method: "DELETE", token })).status, 404);
+
+  const newStage = { name: "Reference check", type: "other" };
+  assert.equal((await call(api.base, path, { token: member.accessToken, body: newStage })).status, 403, "team members don't change stages");
+  assert.equal((await call(api.base, path, { token: otherLead.accessToken, body: newStage })).status, 404, "nor do other leads");
+  assert.equal((await call(api.base, `${path}/${screening.id}`, { method: "DELETE", token: otherLead.accessToken })).status, 404);
+  assert.deepEqual((await stagesOf(accountId, jobId, token)).map((s) => s.id), ids, "nothing else changed");
+});

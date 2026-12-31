@@ -1619,6 +1619,110 @@ For anyone who can see the job. A job starts with a copy of its account's pipeli
 - `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/stages`
+
+**Add a stage** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads the job. A job has at most 20 stages. Answers the job's stages afterwards, in order.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[AddJobStage](#schema-addjobstage)
+
+**Responses**
+
+- `201`: Added. Returns [JobStageList](#schema-jobstagelist).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `name` for a name another stage uses (in any case), `position` outside the stages that can move, or `scheduling` on a stage that isn't an interview.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: The job already has 20 stages: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `PUT /v1/accounts/{accountId}/jobs/{jobId}/stages/order`
+
+**Reorder the stages** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads the job. Send every stage; the four fixed ones stay where they are. Answers the job's stages afterwards, in order.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[ReorderJobStages](#schema-reorderjobstages)
+
+**Responses**
+
+- `200`: The stages in their new order. Returns [JobStageList](#schema-jobstagelist).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `stageIds` when it doesn't list every stage of the job once, or moves `applied`, `hired`, `rejected` or `withdrawn`.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (it's another lead's, or the caller isn't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `PATCH /v1/accounts/{accountId}/jobs/{jobId}/stages/{stageId}`
+
+**Rename a stage or change its scheduling** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads the job. Answers the job's stages afterwards, in order.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `stageId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[UpdateJobStage](#schema-updatejobstage)
+
+**Responses**
+
+- `200`: The job's stages, the change included. Returns [JobStageList](#schema-jobstagelist).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` names the field, such as `name` for a name another stage uses (in any case) or `scheduling` on a stage that isn't an interview.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `DELETE /v1/accounts/{accountId}/jobs/{jobId}/stages/{stageId}`
+
+**Delete a stage** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the lead hiring manager who leads the job. Any stage but `applied`, `hired`, `rejected` and `withdrawn`; the stages after it move up.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `stageId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `204`: Deleted.
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: The caller is a team member (only the owner, admins and a job's lead change its stages): `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.
+- `409`: The stage is one of the four every job has: rename it instead. `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.
@@ -1767,6 +1871,17 @@ The named shapes the endpoints above link to.
 | `accessToken` | string | yes | Send as `Authorization: Bearer <accessToken>`. |
 | `tokenType` | `"Bearer"` | yes |  |
 | `expiresIn` | `900` | yes | Seconds until the access token expires. |
+
+<a id="schema-addjobstage"></a>
+
+### AddJobStage
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string | yes | Unique within the job, in any case. 1–40 characters |
+| `type` | `"screening"` \| `"shortlisted"` \| `"assessment"` \| `"interview"` \| `"offer"` \| `"other"` | yes | Any type but the four every job has once (`applied`, `hired`, `rejected` and `withdrawn`). Never changes. |
+| `scheduling` | `"fixed_time"` \| `"pick_slot"` | no | For interview stages only: `fixed_time` unless sent. |
+| `position` | integer | no | Where the stage goes, counting from 0: from 1 (straight after `applied`) to just before `hired`, `rejected` and `withdrawn`, which is where it goes unless sent. The stages after it move along. |
 
 <a id="schema-agencyclient"></a>
 
@@ -2268,6 +2383,14 @@ What a list of jobs shows. `GET` one job for every field.
 | --- | --- | --- | --- |
 | `recoveryCodes` | string[] | yes | 10 single-use codes, such as `abcde-fgh23`. Show them once and ask the user to keep them safe: they're never shown again. |
 
+<a id="schema-reorderjobstages"></a>
+
+### ReorderJobStages
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `stageIds` | string (id)[] | yes | Every stage of the job, once each, in the new order. The four fixed stages stay where they are: `applied` first, then `hired`, `rejected` and `withdrawn` last in their current order. 0–20 items |
+
 <a id="schema-sendinvitation"></a>
 
 ### SendInvitation
@@ -2449,6 +2572,17 @@ Only the fields sent change. `null` clears an optional field, and a list replace
 | `relocationSupport` | boolean | no |  |
 | `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | no | `on_platform` (applications come into the pipeline; the default), `external` (apply on another site) or `private` (not listed). |
 | `externalUrl` | string \| null | no | Where to apply, for `applyMode` `external` only: an `https://` address. up to 500 characters |
+
+<a id="schema-updatejobstage"></a>
+
+### UpdateJobStage
+
+Only the fields sent change. A stage's type never changes: add a new stage instead.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string | no | Unique within the job, in any case. Any stage can be renamed, the four fixed ones too. 1–40 characters |
+| `scheduling` | `"fixed_time"` \| `"pick_slot"` | no | For interview stages only. |
 
 <a id="schema-updatemember"></a>
 
