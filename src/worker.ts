@@ -1,6 +1,6 @@
 import { db } from "./lib/db.js";
 import { logger } from "./lib/logger.js";
-import { createBoss, prepareQueues } from "./lib/queue.js";
+import { createBoss, prepareQueues, prepareSchedules } from "./lib/queue.js";
 import { flushSentry, initSentry, reportError } from "./lib/sentry.js";
 import { handlers } from "./queue/handlers.js";
 import type { JobWithMetadata } from "pg-boss";
@@ -8,7 +8,8 @@ import type { JobData, JobName } from "./queue/jobs.js";
 import { runJob } from "./queue/run-job.js";
 
 // The background worker: a second process from the same code, started with `npm run worker`.
-// It runs queued jobs and does the queue's upkeep. The API only sends jobs.
+// It runs queued jobs, queues the scheduled ones (queue/jobs.ts), and does the queue's upkeep.
+// The API only sends jobs.
 
 // Normally already done by `--import ./dist/instrument.js`; this covers a start without it.
 initSentry();
@@ -33,6 +34,7 @@ try {
   // A few tries, so a slow or briefly unreachable database doesn't stop the worker starting.
   await boss.start({ attempts: 5 });
   await prepareQueues(boss);
+  await prepareSchedules(boss);
   for (const name of Object.keys(handlers) as JobName[]) await workOn(name);
   logger.info(`Worker started: running ${Object.keys(handlers).join(", ")}`);
 } catch (err) {

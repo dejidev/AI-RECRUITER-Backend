@@ -5,10 +5,12 @@ import { after, test } from "node:test";
 import type { JobWithMetadata } from "pg-boss";
 import { db } from "../src/lib/db.js";
 import { hashPassword } from "../src/lib/password.js";
+import { dateInLagos } from "../src/schemas/jobs.schema.js";
 import { createBoss, sendJob, stopQueue } from "../src/lib/queue.js";
 import { call, signIn, startApi, TEST_PASSWORD, testEmails } from "./api.js";
 import { fakeResend } from "./fake-resend.js";
 import { fakeSentry } from "./fake-sentry.js";
+import { ownerWithCompany } from "./team.js";
 
 // Jobs through the real worker, started as its own process the way `npm run worker` starts
 // it, on the test database, with Sentry and Resend replaced by fake servers on this machine.
@@ -21,6 +23,7 @@ const resend = await fakeResend();
 const reader = createBoss("api");
 const api = startApi();
 const emails = testEmails("worker");
+const accountIds: string[] = [];
 let worker: ChildProcess | undefined;
 let output = "";
 
@@ -31,6 +34,7 @@ after(async () => {
   await stopQueue();
   await sentry.close();
   await resend.close();
+  await db.hiringAccount.deleteMany({ where: { id: { in: accountIds } } });
   await db.user.deleteMany({ where: { email: { in: emails.all } } });
   await db.$disconnect();
 });
@@ -210,6 +214,47 @@ test("password reset end to end: the worker emails a link, the link sets a new p
   const signedIn = await call(api.base, "/v1/auth/sign-in", { body: { email, password: newPassword } });
   assert.equal(signedIn.status, 200);
   assert.equal(signedIn.body.user.emailVerified, true, "the link confirmed the address");
+});
+
+test("every hour the worker expires live and paused jobs whose deadline day has ended", async () => {
+  const [schedule] = await reader.getSchedules("jobs.expire");
+  assert.equal(schedule?.cron, "0 * * * *");
+  assert.equal(schedule?.timezone, "Africa/Lagos");
+
+  const { accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const leadId = (await db.membership.findFirstOrThrow({ where: { accountId, role: "owner" } })).id;
+  const day = (days: number) => new Date(`${dateInLagos(new Date(Date.now() + days * 86_400_000))}T00:00:00Z`);
+  const now = new Date();
+  const make = (title: string, data: object) => db.job.create({ data: { accountId, leadId, title, ...data }, select: { id: true } });
+  const live = { status: "published", publishedAt: now } as const;
+  const jobs = {
+    endedLive: await make("Ended yesterday", { ...live, deadline: day(-1) }),
+    endedPaused: await make("Paused, ended", { status: "paused", publishedAt: now, deadline: day(-3) }),
+    lastDay: await make("Last day today", { ...live, deadline: day(0) }),
+    later: await make("Ends later", { ...live, deadline: day(5) }),
+    draft: await make("A draft", { deadline: day(-1) }),
+    closed: await make("Closed", { status: "closed", publishedAt: now, closedAt: now, closeReason: "filled", deadline: day(-1) }),
+  };
+
+  const jobId = await sendJob("jobs.expire", {});
+  let job: JobWithMetadata<unknown> | null = null;
+  await waitFor(async () => {
+    job = await reader.getJobById("jobs.expire", jobId);
+    return job?.state === "completed" || job?.state === "failed";
+  }, "the expiry job to finish");
+  assert.equal(job!.state, "completed", output);
+  // How many it expired: maybe not these, if the schedule's own run got to them first.
+  assert.equal(typeof (job!.output as { expired: number }).expired, "number");
+
+  const statusOf = async (id: string) => (await db.job.findUniqueOrThrow({ where: { id } })).status;
+  assert.equal(await statusOf(jobs.endedLive.id), "expired");
+  assert.equal(await statusOf(jobs.endedPaused.id), "expired");
+  assert.equal(await statusOf(jobs.lastDay.id), "published", "the deadline is the last day to apply");
+  assert.equal(await statusOf(jobs.later.id), "published");
+  assert.equal(await statusOf(jobs.draft.id), "draft");
+  assert.equal(await statusOf(jobs.closed.id), "closed");
+  const expired = await db.job.findUniqueOrThrow({ where: { id: jobs.endedLive.id } });
+  assert.ok(expired.closedAt && expired.closedAt.getTime() >= now.getTime() - 1000, "when it expired");
 });
 
 test(

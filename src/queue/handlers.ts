@@ -13,6 +13,7 @@ import {
   sendVerificationEmail,
 } from "../services/account-emails.service.js";
 import { sendInvitationEmail } from "../services/invitations.service.js";
+import { expireJobs } from "../services/job-lifecycle.service.js";
 import { sendOwnershipTransferredEmail } from "../services/members.service.js";
 import { sendJoinRequestAnsweredEmail, sendJoinRequestEmail } from "../services/join-requests.service.js";
 import { sendDomainCodeEmail } from "../services/verification.service.js";
@@ -46,4 +47,5 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "email.domain-code": (job) => sendDomainCodeEmail(job.data.verificationId, job.id),
   "email.join-request": (job) => sendJoinRequestEmail(job.data.joinRequestId, job.id),
   "email.join-request-answered": (job) => sendJoinRequestAnsweredEmail(job.data.joinRequestId, job.id),
+  "jobs.expire": () => expireJobs(),
 };

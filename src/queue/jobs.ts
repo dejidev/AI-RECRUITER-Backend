@@ -44,6 +44,8 @@ export interface JobData {
   "email.join-request": { joinRequestId: string };
   /** Tells the person who asked how their join request was answered. */
   "email.join-request-answered": { joinRequestId: string };
+  /** Expires jobs whose deadline day has ended. Queued every hour by the schedule below. */
+  "jobs.expire": Record<string, never>;
 }
 
 export type JobName = keyof JobData;
@@ -72,4 +74,12 @@ export const QUEUES: { [N in JobName]: QueueOptions } = {
   "email.domain-code": EMAIL,
   "email.join-request": EMAIL,
   "email.join-request-answered": EMAIL,
+  // Each run catches up on everything due, so a failed one only waits for the next.
+  "jobs.expire": { retryLimit: 2, retryDelay: 60, expireInSeconds: 300, deleteAfterSeconds: DAY },
 };
+
+/** Jobs the worker queues for itself on a timetable: cron expressions in Lagos time. */
+export const SCHEDULES: { name: JobName; cron: string }[] = [
+  // At the start of every hour: a job leaves the job board within an hour of its deadline day ending.
+  { name: "jobs.expire", cron: "0 * * * *" },
+];

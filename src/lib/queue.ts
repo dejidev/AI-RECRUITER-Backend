@@ -1,6 +1,6 @@
 import { PgBoss, type SendOptions } from "pg-boss";
 import { env } from "../env.js";
-import { QUEUES, type JobData, type JobName } from "../queue/jobs.js";
+import { QUEUES, SCHEDULES, type JobData, type JobName } from "../queue/jobs.js";
 import { DB_TIME_LIMITS } from "./db.js";
 import { logger } from "./logger.js";
 import { reportError } from "./sentry.js";
@@ -46,6 +46,19 @@ export async function prepareQueues(boss: PgBoss) {
     } else if (Object.entries(options).some(([key, value]) => queue[key as keyof typeof queue] !== value)) {
       await boss.updateQueue(name, options);
     }
+  }
+}
+
+/**
+ * Puts the timetable in SCHEDULES in place, and drops schedules no longer listed. For the
+ * worker, after prepareQueues. A run missed while no worker was up (a deploy) is made up
+ * once, when the worker starts.
+ */
+export async function prepareSchedules(boss: PgBoss) {
+  for (const { name, cron } of SCHEDULES) await boss.schedule(name, cron, {}, { tz: "Africa/Lagos", missed: "once" });
+  const listed = new Set(SCHEDULES.map((s) => s.name as string));
+  for (const schedule of await boss.getSchedules()) {
+    if (!listed.has(schedule.name)) await boss.unschedule(schedule.name, schedule.key);
   }
 }
 

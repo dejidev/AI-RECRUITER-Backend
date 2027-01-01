@@ -19,6 +19,10 @@ export const resumeJob: RequestHandler = async (req, res) => {
   res.json(await lifecycle.resumeJob(accountOf(req), jobParams.parse(req.params).jobId));
 };
 
+export const duplicateJob: RequestHandler = async (req, res) => {
+  res.status(201).json(await lifecycle.duplicateJob(accountOf(req), jobParams.parse(req.params).jobId));
+};
+
 export const closeJob: RequestHandler = async (req, res) => {
   const { jobId } = jobParams.parse(req.params);
   res.json(await lifecycle.closeJob(accountOf(req), jobId, closeJobBody.parse(req.body).reason));

@@ -2,9 +2,11 @@ import type { JobCloseReason, JobStatus } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
 import type { AccountAccess } from "../middleware/account.js";
-import { findEditableJob, getJob } from "./jobs.service.js";
+import { dateInLagos } from "../schemas/jobs.schema.js";
+import { findEditableJob, getJob, jobInclude, jobView } from "./jobs.service.js";
 import {
   changedMeanwhile,
+  dayToDate,
   deadlineWhenLive,
   flaggedIn,
   incomplete,
@@ -17,8 +19,8 @@ import {
 /*
  * A job's life after the draft: publishing (straight to live, or to staff review first),
  * withdrawing from review, pausing, resuming and closing. The status moves only here, in the
- * staff review queue (job-review.service.ts), when an edit sends a live job back to review
- * (job-rules.ts), and when the worker expires jobs.
+ * staff review queue (job-review.service.ts), and when an edit sends a live job back to review
+ * (job-rules.ts). Also duplicating a job, and expiry, which the worker runs every hour.
  */
 
 /** How many jobs an unverified account can have live or waiting for review at once. */
@@ -106,4 +108,77 @@ export async function closeJob(access: AccountAccess, jobId: string, reason: Job
   }
   await move(job.id, LIVE_STATUSES, { status: "closed", closedAt: new Date(), closeReason: reason });
   return getJob(access, jobId);
+}
+
+/** What a duplicate copies from the job itself: everything but its status, dates and history. */
+const COPIED = {
+  leadId: true,
+  clientId: true,
+  title: true,
+  categoryId: true,
+  employmentType: true,
+  workArrangement: true,
+  remoteCountries: true,
+  remoteTimeZones: true,
+  seniority: true,
+  minYearsExperience: true,
+  description: true,
+  responsibilities: true,
+  mustHaves: true,
+  niceToHaves: true,
+  skills: true,
+  educationLevel: true,
+  certifications: true,
+  languages: true,
+  payMin: true,
+  payMax: true,
+  currency: true,
+  payPeriod: true,
+  showPay: true,
+  benefits: true,
+  openings: true,
+  coverLetter: true,
+  profileInsteadOfCv: true,
+  visaSponsorship: true,
+  relocationSupport: true,
+  applyMode: true,
+  externalUrl: true,
+  locations: { select: { locationId: true } },
+  stages: { select: { position: true, name: true, type: true, scheduling: true } },
+  questions: { select: { position: true, prompt: true, type: true, required: true, options: true, acceptedAnswers: true } },
+  team: { select: { membershipId: true } },
+} as const;
+
+/**
+ * Copies a job, whatever its status, into a new draft: its fields, locations, stages,
+ * questions and team, with the same lead and no deadline. How closed and expired jobs are
+ * posted again.
+ */
+export async function duplicateJob(access: AccountAccess, jobId: string) {
+  const source = await findEditableJob(access, jobId);
+  const { locations, stages, questions, team, ...fields } = await db.job.findUniqueOrThrow({ where: { id: source.id }, select: COPIED });
+  const copy = await db.job.create({
+    data: {
+      ...fields,
+      accountId: access.account.id,
+      locations: { create: locations },
+      stages: { create: stages },
+      questions: { create: questions },
+      team: { create: team },
+    },
+    include: jobInclude,
+  });
+  return jobView(copy, true);
+}
+
+/**
+ * Expires live and paused jobs whose deadline day has ended in Lagos: a deadline is the last
+ * day to apply. The worker runs this every hour (queue/jobs.ts).
+ */
+export async function expireJobs(now = new Date()) {
+  const { count } = await db.job.updateMany({
+    where: { status: { in: LIVE_STATUSES }, deadline: { lt: dayToDate(dateInLagos(now))! } },
+    data: { status: "expired", closedAt: now },
+  });
+  return { expired: count };
 }

@@ -1717,6 +1717,28 @@ For the owner and admins, and the job's lead. Closes a `published` or `paused` j
 - `409`: The job isn't `published` or `paused`: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/duplicate`
+
+**Duplicate a job** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the job's lead. Copies a job in any status into a new `draft`: its fields, locations, stages, screening questions and team, with the same lead and no deadline. How a closed or expired job is posted again. No body.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `201`: The new draft. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ### `GET /v1/accounts/{accountId}/jobs/{jobId}/stages`
 
 **A job's stages** · needs `Authorization: Bearer <access token>`

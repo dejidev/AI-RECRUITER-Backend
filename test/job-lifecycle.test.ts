@@ -300,14 +300,15 @@ test("a live job pauses, resumes and closes; a closed job doesn't change", async
   assert.deepEqual(fieldsOf(res), ["deadline"]);
   assert.equal((await patch({ title: "Senior backend developer" })).body.status, "published", "other edits are fine");
 
-  // A paused job whose deadline passed needs a new one before it resumes.
+  // A paused job resumes only if it's still complete. Edits keep it so; the real case is a
+  // passed deadline, but the worker, running in other test files meanwhile, would expire that.
   assert.equal((await act("pause")).body.status, "paused");
   const jobId = jobPath.split("/").pop()!;
-  await db.job.update({ where: { id: jobId }, data: { deadline: new Date(`${inDays(-1)}T00:00:00Z`) } });
+  await db.job.update({ where: { id: jobId }, data: { description: "Too short now." } });
   res = await act("resume");
   assert.equal(res.body.error.code, "JOB_INCOMPLETE");
-  assert.deepEqual(fieldsOf(res), ["deadline"]);
-  assert.equal((await patch({ deadline: inDays(14) })).status, 200);
+  assert.deepEqual(fieldsOf(res), ["description"]);
+  assert.equal((await patch({ description: COMPLETE.description, deadline: inDays(14) })).status, 200);
   assert.equal((await act("resume")).body.status, "published");
 
   assert.equal((await act("close", { reason: "hired" })).status, 400);
@@ -374,4 +375,45 @@ test("an edit that asks for money, or moves a live job into domestic work, sends
   assert.equal((await publish(other, token)).body.status, "published");
   res = await patch({ categoryId: "domestic-work" }, other);
   assert.equal(res.body.status, "pending_review");
+});
+
+test("a duplicate copies a job in any status into a new draft, with its stages, questions and team", async () => {
+  const { accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  await verify(accountId);
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const member = await signedInMember(api.base, emails, accountId, "team_member");
+  const token = lead.accessToken;
+  const jobPath = await draft(accountId, token, { ...COMPLETE, deadline: inDays(10), benefits: ["Health insurance"], payMin: 400000, payMax: 600000 });
+  const get = (path: string) => call(api.base, path, { token });
+  assert.equal((await call(api.base, `${jobPath}/stages`, { token, body: { name: "Reference check", type: "other" } })).status, 201);
+  const questions = [{ prompt: "Have you built a payments API?", type: "yes_no", required: true, acceptedAnswers: ["yes"] }];
+  assert.equal((await call(api.base, `${jobPath}/questions`, { method: "PUT", token, body: { questions } })).status, 200);
+  assert.equal((await call(api.base, `${jobPath}/team`, { method: "PUT", token, body: { memberIds: [member.membershipId] } })).status, 200);
+  assert.equal((await publish(jobPath, token)).body.status, "published");
+  assert.equal((await call(api.base, `${jobPath}/close`, { method: "POST", token, body: { reason: "cancelled" } })).status, 200);
+
+  assert.equal((await call(api.base, `${jobPath}/duplicate`, { method: "POST", token: member.accessToken })).status, 403, "team members don't");
+  const res = await call(api.base, `${jobPath}/duplicate`, { method: "POST", token });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const copy = jobBody.parse(res.body);
+  const original = jobBody.parse((await get(jobPath)).body);
+  assert.notEqual(copy.id, original.id);
+  assert.equal(copy.status, "draft");
+  assert.equal(copy.deadline, null, "a new deadline is chosen, or given when it goes live");
+  for (const gone of ["publishedAt", "closedAt", "closeReason", "reviewNote"] as const) assert.equal(copy[gone], null, gone);
+  const same = (job: typeof copy) => ({ ...job, id: null, status: null, deadline: null, publishedAt: null, closedAt: null, closeReason: null, createdAt: null, updatedAt: null });
+  assert.deepEqual(same(copy), same(original), "every field, the lead and the locations");
+
+  const copyPath = `/v1/accounts/${accountId}/jobs/${copy.id}`;
+  const names = async (path: string) => (await get(`${path}/stages`)).body.data.map((s: { name: string; type: string }) => `${s.name}:${s.type}`);
+  assert.deepEqual(await names(copyPath), await names(jobPath));
+  const prompts = async (path: string) =>
+    (await get(`${path}/questions`)).body.data.map(({ prompt, type, required, acceptedAnswers }: Record<string, unknown>) => ({ prompt, type, required, acceptedAnswers }));
+  assert.deepEqual(await prompts(copyPath), await prompts(jobPath));
+  assert.deepEqual((await get(`${copyPath}/team`)).body.data, (await get(`${jobPath}/team`)).body.data);
+  assert.equal((await call(api.base, copyPath, { token: member.accessToken })).status, 200, "the team sees the copy");
+
+  const live = await publish(copyPath, token);
+  assert.equal(live.body.status, "published");
+  assert.equal(live.body.deadline, inDays(30));
 });

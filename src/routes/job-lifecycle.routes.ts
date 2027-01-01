@@ -17,6 +17,7 @@ jobLifecycleRouter.post("/withdraw", ...editors, lifecycle.withdrawJob);
 jobLifecycleRouter.post("/pause", ...editors, lifecycle.pauseJob);
 jobLifecycleRouter.post("/resume", ...editors, lifecycle.resumeJob);
 jobLifecycleRouter.post("/close", ...editors, lifecycle.closeJob);
+jobLifecycleRouter.post("/duplicate", ...editors, lifecycle.duplicateJob);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
 const tags = ["Jobs"];
@@ -118,6 +119,24 @@ export const jobLifecyclePaths: ZodOpenApiPathsObject = {
         403: cannotChangeJob,
         404: jobNotFound,
         409: errorResponse("CannotClose", "The job isn't `published` or `paused`: `CONFLICT`."),
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/jobs/{jobId}/duplicate": {
+    post: {
+      tags,
+      summary: "Duplicate a job",
+      description:
+        "For the owner and admins, and the job's lead. Copies a job in any status into a new `draft`: its fields, locations, stages, screening questions and team, with the same lead and no deadline. How a closed or expired job is posted again. No body.",
+      ...signedIn,
+      requestParams: { path: jobParams },
+      responses: {
+        201: jsonResponse("The new draft.", jobBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: cannotChangeJob,
+        404: jobNotFound,
         500: errorResponses.internalError,
       },
     },
