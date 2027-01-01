@@ -53,7 +53,7 @@ Profile and resumes, saved jobs, applications and their statuses.
 
 ### Admin console (staff only)
 
-A separate app or a separate section, behind `user.kind === "staff"`. Today: the staff member's role and permissions (`GET /v1/admin/me`), the audit log, and resetting a user's two-step verification. Most staff tools come in milestones 35–37.
+A separate app or a separate section, behind `user.kind === "staff"`. Today: the staff member's role and permissions (`GET /v1/admin/me`), the audit log, resetting a user's two-step verification, and the job review queue ([09-jobs.md](09-jobs.md#the-review-queue-for-staff)). Most staff tools come in milestones 35–37.
 
 ## Journeys
 

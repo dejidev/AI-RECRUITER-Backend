@@ -25,10 +25,10 @@ The backend is the source of truth. If something here disagrees with the live AP
 - **Hiring accounts:** companies, agencies and individuals; profiles and logos; finding an existing company; domain verification.
 - **Teams:** members with four roles, invitations, join requests (approved automatically for a work email at a verified company), leaving and transferring ownership.
 - **For agencies:** their client list. **For every account:** the pipeline template, the stages new jobs start with.
-- **Jobs:** drafts with every field, listed, read, edited and deleted, each with its own stages, screening questions and team; the lists of categories, Nigerian states and cities, and skill names for the job form.
-- **Staff basics:** the staff role and permissions, the audit log.
+- **Jobs:** drafts with every field, each with its own stages, screening questions and team; publishing (at once, or after staff review), pausing, closing, duplicating and expiry; the lists of categories, Nigerian states and cities, and skill names for the job form.
+- **Staff basics:** the staff role and permissions, the audit log, the job review queue.
 
-Publishing jobs, the public job board, job seeker profiles, applying, the hiring pipeline, AI screening, interviews and billing come next, in that order. [08-roadmap.md](08-roadmap.md) lists them.
+The public job board, job seeker profiles, applying, the hiring pipeline, AI screening, interviews and billing come next, in that order. [08-roadmap.md](08-roadmap.md) lists them.
 
 ## Keeping this folder current
 

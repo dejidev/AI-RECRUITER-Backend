@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import type { JobStatus } from "../src/generated/prisma/client.js";
 import { db } from "../src/lib/db.js";
 import { adminJobBody, reviewQueueBody } from "../src/schemas/admin-jobs.schema.js";
 import { dateInLagos, jobBody } from "../src/schemas/jobs.schema.js";
@@ -416,4 +417,85 @@ test("a duplicate copies a job in any status into a new draft, with its stages, 
   const live = await publish(copyPath, token);
   assert.equal(live.body.status, "published");
   assert.equal(live.body.deadline, inDays(30));
+});
+
+test("done when: each status change is tested, with every change a status refuses", async () => {
+  // Expiry by the worker is in test/worker.test.ts, which runs the real worker.
+  const moderator = await staffUser(api.base, emails, { permissions: ["jobs.moderate"] });
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  await verify(accountId);
+  const token = owner.accessToken;
+  const leadId = (await db.membership.findFirstOrThrow({ where: { accountId, role: "owner" } })).id;
+  const now = new Date();
+  const live = { publishedAt: now, deadline: new Date(`${inDays(20)}T00:00:00Z`) };
+  const STATUSES: Record<JobStatus, object> = {
+    draft: {},
+    pending_review: { submittedAt: now },
+    published: live,
+    paused: live,
+    closed: { ...live, closedAt: now, closeReason: "cancelled" },
+    expired: { ...live, closedAt: now },
+  };
+  const { locationIds, ...fields } = COMPLETE;
+  const jobIn = async (status: JobStatus) =>
+    (
+      await db.job.create({
+        data: { accountId, leadId, title: `A ${status} job`, ...fields, locations: { create: locationIds.map((locationId) => ({ locationId })) }, status, ...STATUSES[status] },
+        select: { id: true },
+      })
+    ).id;
+  const path = (jobId: string) => `/v1/accounts/${accountId}/jobs/${jobId}`;
+  const post = (url: string, body?: object, as = token) => call(api.base, url, { method: "POST", token: as, ...(body && { body }) });
+
+  const actions: Record<string, (jobId: string) => Promise<Reply>> = {
+    publish: (id) => post(`${path(id)}/publish`),
+    withdraw: (id) => post(`${path(id)}/withdraw`),
+    approve: (id) => post(`/v1/admin/jobs/${id}/approve`, undefined, moderator.accessToken),
+    "send back": (id) => post(`/v1/admin/jobs/${id}/reject`, { reason: "Say what the pay is." }, moderator.accessToken),
+    pause: (id) => post(`${path(id)}/pause`),
+    resume: (id) => post(`${path(id)}/resume`),
+    close: (id) => post(`${path(id)}/close`, { reason: "filled" }),
+    edit: (id) => call(api.base, path(id), { method: "PATCH", token, body: { openings: 2 } }),
+  };
+  // Where each action takes a job in each status. Any status left out answers 409 and stays put.
+  const MOVES: Record<string, Partial<Record<JobStatus, JobStatus>>> = {
+    publish: { draft: "published" },
+    withdraw: { pending_review: "draft" },
+    approve: { pending_review: "published" },
+    "send back": { pending_review: "draft" },
+    pause: { published: "paused" },
+    resume: { paused: "published" },
+    close: { published: "closed", paused: "closed" },
+    edit: { draft: "draft", pending_review: "pending_review", published: "published", paused: "paused" },
+  };
+
+  // A job an action refused is still in its status, so the next action can use it.
+  const unused = new Map<JobStatus, string>();
+  for (const [action, act] of Object.entries(actions)) {
+    for (const status of Object.keys(STATUSES) as JobStatus[]) {
+      const jobId = unused.get(status) ?? (await jobIn(status));
+      unused.delete(status);
+      const res = await act(jobId);
+      const to = MOVES[action]![status];
+      const saved = (await db.job.findUniqueOrThrow({ where: { id: jobId } })).status;
+      if (to) {
+        assert.equal(res.status, 200, `${action} from ${status}: ${JSON.stringify(res.body)}`);
+        assert.equal(res.body.status, to, `${action} from ${status}`);
+        assert.equal(saved, to, `${action} from ${status}, saved`);
+      } else {
+        assert.equal(res.status, 409, `${action} from ${status}: ${JSON.stringify(res.body)}`);
+        assert.equal(saved, status, `${action} leaves a job that is ${status} as it was`);
+        unused.set(status, jobId);
+      }
+    }
+  }
+
+  // Any job can be duplicated into a new draft, and the original stays as it was.
+  for (const status of Object.keys(STATUSES) as JobStatus[]) {
+    const jobId = unused.get(status) ?? (await jobIn(status));
+    const res = await post(`${path(jobId)}/duplicate`);
+    assert.equal(res.status, 201, `duplicate from ${status}: ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.status, "draft");
+    assert.equal((await db.job.findUniqueOrThrow({ where: { id: jobId } })).status, status);
+  }
 });

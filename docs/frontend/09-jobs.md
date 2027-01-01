@@ -1,6 +1,6 @@
 # Jobs
 
-A hiring account's jobs. Today they're drafts: created, listed, edited and deleted, each with its own stages, screening questions and team. Publishing comes next ([08-roadmap.md](08-roadmap.md)). Every endpoint is in the [API reference](api-reference.md#jobs).
+A hiring account's jobs: written as drafts, each with its own stages, screening questions and team, then published, paused, closed or left to expire ([A job's life](#a-jobs-life)). The public job board comes next ([08-roadmap.md](08-roadmap.md)). Every endpoint is in the [API reference](api-reference.md#jobs).
 
 ## Who does what
 
@@ -11,6 +11,7 @@ A hiring account's jobs. Today they're drafts: created, listed, edited and delet
 | Edit a job, its stages, questions and team | Every job | Every job | The jobs they lead | |
 | Choose or change a job's lead | ✓ | ✓ | | |
 | Delete a draft | ✓ | ✓ | Their own | |
+| Publish, withdraw, pause, resume, close, duplicate | Every job | Every job | The jobs they lead | |
 
 Each job has a **lead** who runs it, and can have a **team** who work on it without leading it ([below](#the-jobs-team)). A job a person can't see answers `404`, as if it didn't exist. One they see but don't edit (they're on its team) answers `403` to any change, so hide the edit controls: every job and job summary has `canEdit`, `true` when the caller may change it. Show "Post a job" only to the owner, admins and leads.
 
@@ -101,7 +102,7 @@ The API sends codes; show words. Suggested labels:
 
 ## Listing
 
-`GET /v1/accounts/{accountId}/jobs` returns a page of [`JobSummary`](api-reference.md#schema-jobsummary), newest first: the short fields a list needs, without the description and requirements. Filters: `?status=draft`, `?leadId=` (a membership id, such as "my jobs" for an admin), `?clientId=`. Paging as everywhere ([03-api-conventions.md](03-api-conventions.md#lists-and-paging)).
+`GET /v1/accounts/{accountId}/jobs` returns a page of [`JobSummary`](api-reference.md#schema-jobsummary), newest first: the short fields a list needs, without the description and requirements. Filters: `?status=` (`draft`, `pending_review`, `published`, `paused`, `closed` or `expired`), `?leadId=` (a membership id, such as "my jobs" for an admin), `?clientId=`. Paging as everywhere ([03-api-conventions.md](03-api-conventions.md#lists-and-paging)).
 
 `GET …/jobs/{jobId}` returns every field.
 
@@ -113,12 +114,91 @@ The API sends codes; show words. Suggested labels:
 - **A list replaces the old one**: send the whole list (`[]` empties it), not just the new item.
 - Changing `workArrangement` to `on_site` clears the remote limits, and changing `applyMode` away from `external` clears `externalUrl`, unless the request sends them too.
 - The owner and admins can hand the job to another lead with `leadId`. The old lead stops seeing it, unless they're on its team. A lead on the team who's handed the job leaves the team, since they edit it now.
+- Jobs that aren't drafts have a few more rules: [Editing a job that isn't a draft](#editing-a-job-that-isnt-a-draft).
 
 Two people editing the same job at once: the last save wins, field by field. Reload the job after saving (the response is the saved job) rather than keeping the form's copy.
 
 ## Deleting
 
-`DELETE …/jobs/{jobId}` deletes a draft (`204`). Other jobs answer `409`: once published they're closed instead (milestone 19), so their applications stay. Ask for confirmation first.
+`DELETE …/jobs/{jobId}` deletes a draft (`204`). Other jobs answer `409`: once published they're closed instead, so their applications stay. Ask for confirmation first.
+
+## A job's life
+
+| `status` | Meaning | Suggested label |
+| --- | --- | --- |
+| `draft` | Being written; only the account sees it | Draft |
+| `pending_review` | Waiting for staff to look at it before it goes live | In review |
+| `published` | Live: on the job board (from milestone 20) and taking applications | Live |
+| `paused` | Taken off the job board for now; keeps its deadline | Paused |
+| `closed` | Finished: someone was hired (`closeReason` `filled`) or no one will be (`cancelled`) | Closed |
+| `expired` | Finished: its deadline day ended | Expired |
+
+Each change is a `POST` to `…/jobs/{jobId}/` plus the action, for the owner, admins and the job's lead, and answers with the job:
+
+| Action | From | To |
+| --- | --- | --- |
+| `publish` | `draft` | `published`, or `pending_review` ([below](#publishing)) |
+| `withdraw` | `pending_review` | `draft` |
+| `pause` | `published` | `paused` |
+| `resume` | `paused` | `published` |
+| `close`, with `{ "reason": "filled" }` or `"cancelled"` | `published`, `paused` | `closed` |
+| `duplicate` | any | a new `draft` (`201`) |
+
+Staff move jobs out of review ([below](#the-review-queue-for-staff)), and the worker expires them. Any other change answers `409 CONFLICT`: refresh the job, as someone may have changed it meanwhile. Closed and expired jobs are finished; duplicate one to post it again.
+
+Buttons that fit each status: Publish and Delete on a draft; Withdraw while in review; Pause and Close while live; Resume and Close while paused; Duplicate ("Post again") on all of them, and the only one on closed and expired jobs. Editing works on everything but closed and expired jobs.
+
+### Publishing
+
+A job needs all of this to be published:
+
+- a `description` of at least 100 characters, a `categoryId`, an `employmentType` and a `workArrangement`;
+- at least one location, unless the job is remote;
+- an `externalUrl`, if people apply elsewhere (`applyMode` `external`);
+- a `deadline` that hasn't passed, if it has one. A job without one gets a deadline 30 days ahead when it goes live.
+
+Anything missing answers `409 JOB_INCOMPLETE`, with a `details` entry per field, all at once. Show them on the job form, as with a `400`. Checking these in the form first is kinder, but the API decides.
+
+The job goes live at once (`published`, with `publishedAt` set), or to staff review first (`pending_review`) when:
+
+- the account isn't verified yet ([domain verification](06-hiring-accounts-and-teams.md#domain-verification)), or is an individual;
+- the job is in the Domestic work category;
+- its text or screening questions ask applicants for money, such as a "registration fee".
+
+Tell the poster which happened: "Your job is live", or "Our team checks jobs from new accounts before they go live". The API doesn't say why a job went to review, on purpose: don't tell posters that their wording was flagged.
+
+An unverified account can have 5 jobs live or in review at once; the sixth publish answers `409 CONFLICT`. Suggest verifying the account.
+
+### While a job is in review
+
+The poster can still edit it. Staff either approve it, and it goes live, or send it back to draft with a note: `reviewNote` on the job. Show the note prominently on the draft ("Our team asked for changes: …"); it clears when the job is published again. `withdraw` takes a job out of review without waiting. Emails about decisions come in milestone 37; until then, the status on the job's page is how the poster finds out.
+
+### Editing a job that isn't a draft
+
+- **Closed and expired jobs don't change:** edits to their fields, stages and questions answer `409 CONFLICT`. Who's on their team can still change.
+- **It must stay complete:** an edit that would leave out something publishing needs answers `409 JOB_INCOMPLETE`, and nothing is saved. A live job can't lose its deadline (`400` on `deadline`).
+- **It's checked again:** if an edit to the job's text or questions asks applicants for money, or moves a live job into Domestic work, the job goes back to `pending_review` until staff approve it again. The response shows the new status; say "Your changes will be checked by our team before the job is live again."
+
+### Pausing, closing and expiry
+
+- A paused job keeps its deadline, and still expires. Resuming one whose deadline has passed answers `409 JOB_INCOMPLETE` naming `deadline`: ask for a new one (`PATCH`), then resume.
+- Closing asks why: "We hired someone" (`filled`) or "We're not hiring for this any more" (`cancelled`). Ask for confirmation first, since it can't be undone. The job then has `closedAt` and `closeReason`.
+- **The deadline is the last day to apply.** Within an hour of it ending (midnight in Lagos), the worker moves live and paused jobs to `expired`, with `closedAt` set to when.
+
+### Duplicating
+
+`POST …/jobs/{jobId}/duplicate` copies a job in any status into a new draft (`201`): every field, its locations, stages, screening questions and team, with the same lead and no deadline. Open the new draft's edit page, so the poster can check it and choose a deadline.
+
+### The review queue for staff
+
+For staff with the `jobs.moderate` permission, under `/v1/admin/jobs`:
+
+- `GET /review-queue?limit=` lists the jobs waiting, oldest first, with their poster (`account`: name, kind, verification, status), lead, category, `submittedAt`, and why each needs a look: `reasons`, any of `unverified`, `individual`, `domestic` and `flagged`. `flaggedPhrases` shows what the scam check matched. `total` is how many are waiting in all.
+- `GET /{jobId}` shows any job, with its screening questions and the same extras.
+- `POST /{jobId}/approve` puts it live. It answers `409` if the job isn't waiting, its hiring account has been suspended, or its deadline has passed (send it back instead).
+- `POST /{jobId}/reject` with `{ "reason": "..." }` sends it back to draft; the poster sees the reason as `reviewNote`.
+
+Both decisions go in the audit log. Show the reasons and matched phrases next to the job's text, so staff can find the problem quickly.
 
 ## Stages
 

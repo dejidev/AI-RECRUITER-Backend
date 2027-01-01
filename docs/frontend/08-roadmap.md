@@ -1,6 +1,6 @@
 # What's coming
 
-The API is built in 40 milestones; 1 to 18 are done (signing in, accounts, two-step verification, staff, hiring accounts and teams, and job drafts with their stages, screening questions and teams). This page lists what the rest will add, so the frontend can leave room for it.
+The API is built in 40 milestones; 1 to 19 are done (signing in, accounts, two-step verification, staff, hiring accounts and teams, and jobs from draft to closed, with their stages, screening questions, teams and staff review). This page lists what the rest will add, so the frontend can leave room for it.
 
 **These are plans, not promises.** Paths, fields and rules can change while a milestone is built. Build against [api-reference.md](api-reference.md), which only lists what exists, and regenerate it after each milestone (`npm run docs:api`). The full plan is in [../TECHNICAL_PLAN.md](../TECHNICAL_PLAN.md) and progress in [../PROGRESS.md](../PROGRESS.md).
 
@@ -16,11 +16,9 @@ See [09-jobs.md](09-jobs.md): creating, listing, editing and deleting drafts, wh
 
 See [09-jobs.md](09-jobs.md#stages): each job's own stages, its screening questions and dealbreakers, and its team, who see the job without editing it.
 
-### 19. Publishing and the job's life
+### 19. Publishing and the job's life (built)
 
-- `POST …/jobs/{jobId}/publish`: live at once for verified accounts; otherwise into a review queue for staff. A scam check runs first.
-- `POST …/pause`, `/resume`, `/close` (filled or cancelled, optionally telling candidates), `/duplicate` (a new draft from an old job).
-- Jobs expire on their own after a while; the frontend shows statuses such as draft, in review, published, paused, closed and expired.
+See [09-jobs.md](09-jobs.md#a-jobs-life): publishing (live at once, or staff review first), the review queue for staff, pausing, closing, duplicating and expiry. Telling candidates when a job closes comes once there are applications.
 
 ### 20. The public job board
 

@@ -287,9 +287,10 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 | `POST …/jobs` | Lead | Create a draft; only the title is required. Led by the caller, or by a lead hiring manager the owner or an admin names |
 | `GET`, `PATCH …/jobs/:jobId` | Team / Lead | Read; edit the fields sent (some fields lock once applications arrive, such as apply mode). The owner and admins can hand a job to a lead hiring manager or themselves |
 | `DELETE …/jobs/:jobId` | Lead | Delete a draft (published jobs are closed instead) |
-| `POST …/jobs/:jobId/publish` | Lead | Publish, or send to review for unverified and individual posters |
+| `POST …/jobs/:jobId/publish` | Lead | Publish, or send to review for unverified accounts, individuals, domestic work and jobs the scam check flags |
+| `POST …/withdraw` | Lead | Take a job out of review, back to draft |
 | `POST …/pause`, `/resume` | Lead | Stop and restart taking applications |
-| `POST …/close` | Lead | Close as filled or cancelled, optionally notifying open candidates |
+| `POST …/close` | Lead | Close as filled or cancelled; telling open candidates comes once there are applications |
 | `POST …/duplicate` | Lead | Copy into a new draft, for reposting |
 | `GET`, `PUT …/questions` | Team / Lead | List; replace the screening questions (questions sent with an id keep it) |
 | `GET`, `POST …/stages` | Team / Lead | List; add a stage |
@@ -366,7 +367,7 @@ Every MVP endpoint, with V2 ones marked. Paths are under `/v1`. Paths written `�
 | `POST /admin/accounts/:id/transfer-ownership` | Staff: accounts.manage | Change the owner |
 | `POST /admin/accounts/:id/credits` | Staff: billing.manage | Add or remove credits, with a reason |
 | `GET /admin/verification-requests`; `POST …/approve`, `/reject` | Staff: accounts.verify | Review verification requests |
-| `GET /admin/jobs`; `POST /admin/jobs/:id/approve`, `/reject`, `/take-down` | Staff: jobs.moderate | Review queue and removals; the reason is sent to the poster |
+| `GET /admin/jobs/review-queue`, `/admin/jobs/:id`; `POST /admin/jobs/:id/approve`, `/reject` (milestone 19); `/take-down` (milestone 37) | Staff: jobs.moderate | Review queue and removals; the poster sees the reason on the job, and is emailed it from milestone 37 |
 | `GET /admin/reports`; `POST /admin/reports/:id/resolve` | Staff: reports.handle | Handle user reports |
 | `GET`, `POST /admin/staff` | Super admin | List and invite staff |
 | `PATCH /admin/staff/:id`; `POST …/deactivate` | Super admin | Change role; remove access |
@@ -466,7 +467,7 @@ The worker is a second process from the same codebase (`src/worker.ts`, `npm run
 | Batch screening | After a CV import | Submits a Claude batch, then checks it every few minutes. |
 | Send email | On each notification | Retries on provider errors, 5 times over about 15 minutes. |
 | Interview reminders | 24 hours and 1 hour before | Scheduled when the interview is booked; cancelled if it moves. |
-| Close expired jobs | Every hour | Moves jobs past their deadline to Expired. |
+| Close expired jobs | Every hour | Moves live and paused jobs whose deadline day has ended (in Lagos) to Expired. |
 | Delete due files | Daily | Removes files past `deleteAfter`. |
 | Clean up tokens and sessions | Daily | Removes expired ones. |
 

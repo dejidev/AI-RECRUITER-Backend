@@ -90,6 +90,7 @@ Check what's easy to check before sending (required fields, lengths, email forma
 | `EMAIL_ALREADY_VERIFIED` | 409 | Asked to confirm an address that's confirmed | Refresh `/v1/me` and hide the prompt |
 | `NOT_FOUND` | 404 | No such thing, or the caller may not know it exists | A "not found" page or message |
 | `CONFLICT` | 409 | The request clashes with the current state (a duplicate name, already a member, already answered) | Show `message`; refresh the data if it may be stale |
+| `JOB_INCOMPLETE` | 409 | A job lacks something publishing needs: when publishing or resuming it, or editing one that isn't a draft | Show `details` on the job form, as for `VALIDATION_FAILED` ([09-jobs.md](09-jobs.md#publishing)) |
 | `GONE` | 410 | An invitation link that was used, cancelled or expired | Show `message`, which says which |
 | `PAYLOAD_TOO_LARGE` | 413 | The JSON body is over 200 KB | A frontend bug, or text pasted in that's far too long |
 | `FILE_TOO_LARGE` | 413 | An uploaded file is over the limit | Say what the limit is |
