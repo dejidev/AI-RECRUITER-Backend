@@ -32,6 +32,7 @@ const summarySelect = {
   deadline: true,
   openings: true,
   applyMode: true,
+  publishedAt: true,
   createdAt: true,
   updatedAt: true,
   ...jobInclude,
@@ -68,6 +69,7 @@ function summaryView(job: SummaryRow, access: AccountAccess) {
     deadline: job.deadline?.toISOString().slice(0, 10) ?? null,
     openings: job.openings,
     applyMode: job.applyMode,
+    publishedAt: job.publishedAt?.toISOString() ?? null,
     createdAt: job.createdAt.toISOString(),
     updatedAt: job.updatedAt.toISOString(),
   };
@@ -111,6 +113,10 @@ function jobView(job: JobRow, access: AccountAccess) {
     relocationSupport: job.relocationSupport,
     applyMode: job.applyMode,
     externalUrl: job.externalUrl,
+    publishedAt: job.publishedAt?.toISOString() ?? null,
+    reviewNote: job.reviewNote,
+    closedAt: job.closedAt?.toISOString() ?? null,
+    closeReason: job.closeReason,
     createdAt: job.createdAt.toISOString(),
     updatedAt: job.updatedAt.toISOString(),
   };
@@ -292,7 +298,7 @@ export async function updateJob(access: AccountAccess, jobId: string, input: Upd
 }
 
 /** A YYYY-MM-DD day as the Date Prisma stores in a date column. */
-function dayToDate(day: string | null) {
+export function dayToDate(day: string | null) {
   return day === null ? null : new Date(`${day}T00:00:00Z`);
 }
 

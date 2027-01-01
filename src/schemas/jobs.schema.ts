@@ -10,6 +10,7 @@ import { id } from "./common.schema.js";
  */
 
 export const JOB_STATUSES = ["draft", "pending_review", "published", "paused", "closed", "expired"] as const;
+export const JOB_CLOSE_REASONS = ["filled", "cancelled"] as const;
 export const EMPLOYMENT_TYPES = ["full_time", "part_time", "contract", "internship", "temporary"] as const;
 export const WORK_ARRANGEMENTS = ["on_site", "remote", "hybrid"] as const;
 export const SENIORITIES = ["intern", "entry", "mid", "senior", "lead", "manager", "director", "executive"] as const;
@@ -241,6 +242,12 @@ export const jobBody = z
     relocationSupport: z.boolean(),
     applyMode: z.enum(APPLY_MODES),
     externalUrl: z.string().nullable(),
+    publishedAt: z.iso.datetime().nullable().meta({ description: "When it first went live; `null` until then." }),
+    reviewNote: z.string().nullable().meta({
+      description: "Why staff sent the job back to draft, for the poster to fix before publishing again. `null` otherwise.",
+    }),
+    closedAt: z.iso.datetime().nullable().meta({ description: "When it closed or expired; `null` before." }),
+    closeReason: z.enum(JOB_CLOSE_REASONS).nullable().meta({ description: "Why it closed: `filled` or `cancelled`. `null` unless closed." }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -261,6 +268,7 @@ export const jobSummaryBody = jobBody
     deadline: true,
     openings: true,
     applyMode: true,
+    publishedAt: true,
     createdAt: true,
     updatedAt: true,
   })

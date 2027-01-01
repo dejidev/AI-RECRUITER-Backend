@@ -28,7 +28,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. Publishing: what a complete job needs, the scam check, who goes to review, and the posting limit | Planned | |
+| 1. Publishing: what a complete job needs, the scam check, who goes to review, and the posting limit | Done | `POST …/jobs/{jobId}/publish` in `services/job-lifecycle.service.ts`, for whoever edits the job. A job that isn't complete answers `409 JOB_INCOMPLETE` (a new error code) with a detail per missing field. The scam check (`lib/scam-check.ts`) reads the job's text and its screening questions; what it matches is stored in `flaggedPhrases` for staff and never shown to the poster. Unverified accounts lock their row while publishing, so two publishes can't both slip under the limit of 5. Migration `add_job_lifecycle` adds `publishedAt`, `submittedAt`, `reviewNote`, `flaggedPhrases`, `closedAt` and `closeReason`, with a check that each status has the fields it needs (every live job has a deadline, a closed one a reason), and indexes for the review queue and expiry. Jobs and summaries gain `publishedAt`; jobs also `reviewNote`, `closedAt` and `closeReason`. Tests: `test/job-lifecycle.test.ts`. |
 | 2. The review queue for staff: listing, approving and sending back; withdrawing from review | Planned | |
 | 3. Pausing, resuming and closing; editing live jobs; closed and expired jobs are finished | Planned | |
 | 4. Duplicating, and expiry by the worker | Planned | |

@@ -1597,6 +1597,29 @@ For the owner and admins, and the lead hiring manager who leads it. Only drafts 
 - `409`: The job isn't a draft: close it instead. `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/publish`
+
+**Publish a draft** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the job's lead. The job goes live at once (`published`), or to staff review first (`pending_review`) for unverified accounts and individuals, domestic jobs, and jobs whose text asks applicants for money. A job without a deadline gets one 30 days ahead when it goes live. No body.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job, now `published` or `pending_review`. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: `JOB_INCOMPLETE`: the job needs more before it can be published; `details` lists each field, such as `description` (at least 100 characters), `categoryId`, `employmentType`, `workArrangement`, `locationIds` (unless remote), `externalUrl` (for external jobs) or `deadline` (passed). `CONFLICT`: the job isn't a draft, or an unverified account already has 5 jobs live or waiting for review.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ### `GET /v1/accounts/{accountId}/jobs/{jobId}/stages`
 
 **A job's stages** · needs `Authorization: Bearer <access token>`
@@ -2161,7 +2184,7 @@ One of, option 2:
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `error` | object | yes |  |
-| `error.code` | `"BAD_REQUEST"` \| `"VALIDATION_FAILED"` \| `"INVALID_JSON"` \| `"UNAUTHENTICATED"` \| `"INVALID_CREDENTIALS"` \| `"ACCOUNT_DISABLED"` \| `"INVALID_TOKEN"` \| `"EMAIL_ALREADY_VERIFIED"` \| `"CAPTCHA_FAILED"` \| `"FORBIDDEN"` \| `"TWO_STEP_REQUIRED"` \| `"NOT_FOUND"` \| `"CONFLICT"` \| `"GONE"` \| `"PAYLOAD_TOO_LARGE"` \| `"FILE_TOO_LARGE"` \| `"INVALID_UPLOAD"` \| `"UNSUPPORTED_MEDIA_TYPE"` \| `"RATE_LIMITED"` \| `"INTERNAL_ERROR"` \| `"SERVICE_UNAVAILABLE"` | yes | What went wrong, as a stable code. Act on this, not on the message. |
+| `error.code` | `"BAD_REQUEST"` \| `"VALIDATION_FAILED"` \| `"INVALID_JSON"` \| `"UNAUTHENTICATED"` \| `"INVALID_CREDENTIALS"` \| `"ACCOUNT_DISABLED"` \| `"INVALID_TOKEN"` \| `"EMAIL_ALREADY_VERIFIED"` \| `"CAPTCHA_FAILED"` \| `"FORBIDDEN"` \| `"TWO_STEP_REQUIRED"` \| `"NOT_FOUND"` \| `"CONFLICT"` \| `"JOB_INCOMPLETE"` \| `"GONE"` \| `"PAYLOAD_TOO_LARGE"` \| `"FILE_TOO_LARGE"` \| `"INVALID_UPLOAD"` \| `"UNSUPPORTED_MEDIA_TYPE"` \| `"RATE_LIMITED"` \| `"INTERNAL_ERROR"` \| `"SERVICE_UNAVAILABLE"` | yes | What went wrong, as a stable code. Act on this, not on the message. |
 | `error.message` | string | yes | What went wrong, in words that can be shown to people. |
 | `error.details` | object[] | no | Only present when there is something to list, such as invalid fields. |
 | `error.details[].field` | string \| null | yes | The field that is wrong, such as `email` or `address.city`; null if none. |
@@ -2295,6 +2318,10 @@ One of, option 2:
 | `relocationSupport` | boolean | yes |  |
 | `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | yes |  |
 | `externalUrl` | string \| null | yes |  |
+| `publishedAt` | string (date-time) \| null | yes | When it first went live; `null` until then. |
+| `reviewNote` | string \| null | yes | Why staff sent the job back to draft, for the poster to fix before publishing again. `null` otherwise. |
+| `closedAt` | string (date-time) \| null | yes | When it closed or expired; `null` before. |
+| `closeReason` | `"filled"` \| `"cancelled"` \| null | yes | Why it closed: `filled` or `cancelled`. `null` unless closed. |
 | `createdAt` | string (date-time) | yes |  |
 | `updatedAt` | string (date-time) | yes |  |
 
@@ -2350,6 +2377,7 @@ What a list of jobs shows. `GET` one job for every field.
 | `deadline` | string (date) \| null | yes |  |
 | `openings` | integer | yes |  |
 | `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | yes |  |
+| `publishedAt` | string (date-time) \| null | yes | When it first went live; `null` until then. |
 | `createdAt` | string (date-time) | yes |  |
 | `updatedAt` | string (date-time) | yes |  |
 

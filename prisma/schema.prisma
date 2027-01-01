@@ -573,6 +573,12 @@ enum JobStatus {
   expired
 }
 
+/// Why a job closed.
+enum JobCloseReason {
+  filled
+  cancelled
+}
+
 enum EmploymentType {
   full_time
   part_time
@@ -653,6 +659,19 @@ model Job {
   clientId           String?             @db.Uuid
   client             AgencyClient?       @relation(fields: [clientId], references: [id], onDelete: NoAction)
   status             JobStatus           @default(draft)
+  /// When it first went live.
+  publishedAt        DateTime?           @db.Timestamptz(3)
+  /// When it went to review: set while it waits there, and only then.
+  submittedAt        DateTime?           @db.Timestamptz(3)
+  /// Staff's note when they send a job back to draft, for the poster. Cleared when it's
+  /// published again.
+  reviewNote         String?
+  /// What the scam check matched the last time it ran, for staff. Never shown to the poster.
+  flaggedPhrases     String[]            @default([])
+  /// When it closed or expired.
+  closedAt           DateTime?           @db.Timestamptz(3)
+  /// Why it closed; only for closed jobs.
+  closeReason        JobCloseReason?
   title              String
   categoryId         String?
   category           Category?           @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
