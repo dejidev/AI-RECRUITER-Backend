@@ -6,6 +6,7 @@ import { HttpError } from "../lib/http.js";
 import { errorResponses, jsonResponse } from "../lib/openapi.js";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "../lib/pagination.js";
 import { accountsPaths } from "./accounts.routes.js";
+import { adminJobPaths } from "./admin-jobs.routes.js";
 import { adminPaths } from "./admin.routes.js";
 import { authPaths } from "./auth.routes.js";
 import { mePaths } from "./me.routes.js";
@@ -72,7 +73,7 @@ export const openApiDocument = createDocument({
     { name: "Lists", description: "Categories, locations and skill names for job forms and search filters." },
     { name: "Admin", description: "Tools for platform staff. Each needs a staff permission." },
   ],
-  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...jobPaths, ...jobLifecyclePaths, ...stagePaths, ...questionPaths, ...jobTeamPaths, ...metaPaths, ...adminPaths },
+  paths: { ...systemPaths, ...authPaths, ...mePaths, ...accountsPaths, ...teamPaths, ...joinRequestPaths, ...clientPaths, ...pipelineTemplatePaths, ...jobPaths, ...jobLifecyclePaths, ...stagePaths, ...questionPaths, ...jobTeamPaths, ...metaPaths, ...adminPaths, ...adminJobPaths },
   components: {
     securitySchemes: {
       bearerAuth: {

@@ -1620,6 +1620,29 @@ For the owner and admins, and the job's lead. The job goes live at once (`publis
 - `409`: `JOB_INCOMPLETE`: the job needs more before it can be published; `details` lists each field, such as `description` (at least 100 characters), `categoryId`, `employmentType`, `workArrangement`, `locationIds` (unless remote), `externalUrl` (for external jobs) or `deadline` (passed). `CONFLICT`: the job isn't a draft, or an unverified account already has 5 jobs live or waiting for review.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/withdraw`
+
+**Take a job out of review** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the job's lead. A job waiting for review goes back to draft, to change it and publish again. No body.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job, now a `draft`. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: The job isn't waiting for review: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ### `GET /v1/accounts/{accountId}/jobs/{jobId}/stages`
 
 **A job's stages** · needs `Authorization: Bearer <access token>`
@@ -1933,7 +1956,7 @@ Every staff action, newest first, with who did it, to what, why and from which I
 | `cursor` | string (id) | no | The `nextCursor` from the previous page. Leave it out for the first page. |
 | `actorId` | string (id) | no | Only this staff member's actions. |
 | `action` | [AuditAction](#schema-auditaction) | no | Only this action. |
-| `targetId` | string (id) | no | Only actions on this record, such as a user. |
+| `targetId` | string (id) | no | Only actions on this record, such as a user or a job. |
 
 **Responses**
 
@@ -1977,6 +2000,95 @@ For someone who lost both the phone and the recovery codes, once their identity 
 - `409`: The user's two-step verification is off already: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `GET /v1/admin/jobs/review-queue`
+
+**Jobs waiting for review** · needs `Authorization: Bearer <access token>`
+
+Oldest first, with why each needs a look. Needs `jobs.moderate`.
+
+**Query parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `limit` | integer | no | How many to return, oldest first: 1 to 100, 50 unless sent. 1–100; default `50` |
+
+**Responses**
+
+- `200`: The queue. Returns [ReviewQueue](#schema-reviewqueue).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't staff with `jobs.moderate`; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `GET /v1/admin/jobs/{jobId}`
+
+**A job, as staff see it** · needs `Authorization: Bearer <access token>`
+
+Any job, whatever its status: every field, its screening questions, its poster, and what the scam check matched. Needs `jobs.moderate`.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job. Returns [AdminJob](#schema-adminjob).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't staff with `jobs.moderate`; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: The path or the record doesn't exist: `NOT_FOUND`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/admin/jobs/{jobId}/approve`
+
+**Approve a job** · needs `Authorization: Bearer <access token>`
+
+A job waiting for review goes live, with a deadline 30 days ahead if it has none. Recorded in the audit log. Needs `jobs.moderate`. No body.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job, now `published`. Returns [AdminJob](#schema-adminjob).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't staff with `jobs.moderate`; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: The path or the record doesn't exist: `NOT_FOUND`.
+- `409`: `CONFLICT`: the job isn't waiting for review, its hiring account isn't active, or its deadline has passed (send it back instead).
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/admin/jobs/{jobId}/reject`
+
+**Send a job back to its poster** · needs `Authorization: Bearer <access token>`
+
+A job waiting for review goes back to draft, with the reason as a note the poster sees on the job (`reviewNote`) until they publish again. Recorded in the audit log. Needs `jobs.moderate`.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[RejectJob](#schema-rejectjob)
+
+**Responses**
+
+- `200`: The job, now a `draft`. Returns [AdminJob](#schema-adminjob).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: `FORBIDDEN` for a caller who isn't staff with `jobs.moderate`; `TWO_STEP_REQUIRED` for staff who haven't turned on two-step verification yet; `ACCOUNT_DISABLED` for a suspended account.
+- `404`: The path or the record doesn't exist: `NOT_FOUND`.
+- `409`: The job isn't waiting for review: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Schemas
 
 The named shapes the endpoints above link to.
@@ -2001,6 +2113,74 @@ The named shapes the endpoints above link to.
 | `type` | `"screening"` \| `"shortlisted"` \| `"assessment"` \| `"interview"` \| `"offer"` \| `"other"` | yes | Any type but the four every job has once (`applied`, `hired`, `rejected` and `withdrawn`). Never changes. |
 | `scheduling` | `"fixed_time"` \| `"pick_slot"` | no | For interview stages only: `fixed_time` unless sent. |
 | `position` | integer | no | Where the stage goes, counting from 0: from 1 (straight after `applied`) to just before `hired`, `rejected` and `withdrawn`, which is where it goes unless sent. The stages after it move along. |
+
+<a id="schema-adminjob"></a>
+
+### AdminJob
+
+A job as staff see it: the poster's view (`canEdit` is always `false`), and more.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `status` | `"draft"` \| `"pending_review"` \| `"published"` \| `"paused"` \| `"closed"` \| `"expired"` | yes |  |
+| `title` | string | yes |  |
+| `lead` | object | yes | Who runs the job. |
+| `lead.memberId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `lead.name` | string | yes |  |
+| `canEdit` | boolean | yes | Whether the caller may change the job, its stages, questions and team: the owner and admins, and its lead. People on its team only see it. |
+| `client` | object \| null | yes | For an agency's job: the client. Listings show "Confidential client" when `confidential`. |
+| `client.id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `client.name` | string | yes |  |
+| `client.confidential` | boolean | yes |  |
+| `category` | object \| null | yes |  |
+| `category.id` | string | yes |  |
+| `category.name` | string | yes |  |
+| `employmentType` | `"full_time"` \| `"part_time"` \| `"contract"` \| `"internship"` \| `"temporary"` \| null | yes |  |
+| `workArrangement` | `"on_site"` \| `"remote"` \| `"hybrid"` \| null | yes |  |
+| `locations` | object[] | yes | By state, then city. |
+| `locations[].id` | string | yes |  |
+| `locations[].name` | string | yes |  |
+| `locations[].state` | object \| null | yes | For a city, its state; `null` when the location is a state. |
+| `locations[].state.id` | string | yes |  |
+| `locations[].state.name` | string | yes |  |
+| `remoteCountries` | string[] | yes |  |
+| `remoteTimeZones` | string[] | yes |  |
+| `seniority` | `"intern"` \| `"entry"` \| `"mid"` \| `"senior"` \| `"lead"` \| `"manager"` \| `"director"` \| `"executive"` \| null | yes |  |
+| `minYearsExperience` | integer \| null | yes |  |
+| `description` | string \| null | yes |  |
+| `responsibilities` | string[] | yes |  |
+| `mustHaves` | string[] | yes |  |
+| `niceToHaves` | string[] | yes |  |
+| `skills` | string[] | yes |  |
+| `educationLevel` | `"none"` \| `"secondary"` \| `"vocational"` \| `"diploma"` \| `"bachelors"` \| `"masters"` \| `"doctorate"` \| null | yes |  |
+| `certifications` | string[] | yes |  |
+| `languages` | string[] | yes |  |
+| `payMin` | integer \| null | yes |  |
+| `payMax` | integer \| null | yes |  |
+| `currency` | string | yes |  |
+| `payPeriod` | `"hour"` \| `"day"` \| `"week"` \| `"month"` \| `"year"` \| null | yes |  |
+| `showPay` | boolean | yes |  |
+| `benefits` | string[] | yes |  |
+| `deadline` | string (date) \| null | yes |  |
+| `openings` | integer | yes |  |
+| `coverLetter` | `"not_asked"` \| `"optional"` \| `"required"` | yes |  |
+| `profileInsteadOfCv` | boolean | yes |  |
+| `visaSponsorship` | boolean | yes |  |
+| `relocationSupport` | boolean | yes |  |
+| `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | yes |  |
+| `externalUrl` | string \| null | yes |  |
+| `publishedAt` | string (date-time) \| null | yes | When it first went live; `null` until then. |
+| `reviewNote` | string \| null | yes | Why staff sent the job back to draft, for the poster to fix before publishing again. `null` otherwise. |
+| `closedAt` | string (date-time) \| null | yes | When it closed or expired; `null` before. |
+| `closeReason` | `"filled"` \| `"cancelled"` \| null | yes | Why it closed: `filled` or `cancelled`. `null` unless closed. |
+| `createdAt` | string (date-time) | yes |  |
+| `updatedAt` | string (date-time) | yes |  |
+| `account` | [JobPoster](#schema-jobposter) | yes |  |
+| `submittedAt` | string (date-time) \| null | yes | When it went to review; `null` unless it's waiting. |
+| `flaggedPhrases` | string[] | yes | What the scam check matched the last time it ran. Never shown to the poster. |
+| `reasons` | `"unverified"` \| `"individual"` \| `"domestic"` \| `"flagged"`[] | yes | Why the job needs a look: the account is `unverified`, is an `individual`, the job is `domestic` work, or the scam check `flagged` it. Worked out from the account and job as they are now. |
+| `questions` | [ScreeningQuestion](#schema-screeningquestion)[] | yes | Its screening questions, in order. |
 
 <a id="schema-agencyclient"></a>
 
@@ -2038,9 +2218,9 @@ The named shapes the endpoints above link to.
 
 ### AuditAction
 
-`staff.create-super-admin`: Created a super admin account, with the script. `users.reset-two-step`: Turned off a user's two-step verification.
+`staff.create-super-admin`: Created a super admin account, with the script. `users.reset-two-step`: Turned off a user's two-step verification. `jobs.approve`: Approved a job waiting for review, which went live. `jobs.reject`: Sent a job waiting for review back to draft, with a note for the poster.
 
-`"staff.create-super-admin"` \| `"users.reset-two-step"`
+`"staff.create-super-admin"` \| `"users.reset-two-step"` \| `"jobs.approve"` \| `"jobs.reject"`
 
 <a id="schema-auditentry"></a>
 
@@ -2055,7 +2235,7 @@ The named shapes the endpoints above link to.
 | `actor.name` | string | yes |  |
 | `actor.email` | string | yes |  |
 | `action` | [AuditAction](#schema-auditaction) | yes |  |
-| `target` | object \| null | yes | What it was done to, such as a `user`. |
+| `target` | object \| null | yes | What it was done to: a `user` or a `job`. |
 | `target.type` | string | yes |  |
 | `target.id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `reason` | string \| null | yes |  |
@@ -2325,6 +2505,18 @@ One of, option 2:
 | `createdAt` | string (date-time) | yes |  |
 | `updatedAt` | string (date-time) | yes |  |
 
+<a id="schema-jobposter"></a>
+
+### JobPoster
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `name` | string | yes |  |
+| `kind` | `"company"` \| `"agency"` \| `"individual"` | yes |  |
+| `verification` | `"unverified"` \| `"domain"` \| `"admin"` | yes |  |
+| `status` | `"active"` \| `"suspended"` \| `"blocked"` \| `"closed"` | yes |  |
+
 <a id="schema-jobstage"></a>
 
 ### JobStage
@@ -2527,6 +2719,14 @@ What a list of jobs shows. `GET` one job for every field.
 | --- | --- | --- | --- |
 | `recoveryCodes` | string[] | yes | 10 single-use codes, such as `abcde-fgh23`. Show them once and ask the user to keep them safe: they're never shown again. |
 
+<a id="schema-rejectjob"></a>
+
+### RejectJob
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `reason` | string | yes | What the poster should change. They see it on the job, and it goes in the audit log. 1–1000 characters |
+
 <a id="schema-reorderjobstages"></a>
 
 ### ReorderJobStages
@@ -2534,6 +2734,34 @@ What a list of jobs shows. `GET` one job for every field.
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `stageIds` | string (id)[] | yes | Every stage of the job, once each, in the new order. The four fixed stages stay where they are: `applied` first, then `hired`, `rejected` and `withdrawn` last in their current order. 0–20 items |
+
+<a id="schema-reviewqueue"></a>
+
+### ReviewQueue
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [ReviewQueueItem](#schema-reviewqueueitem)[] | yes | Oldest first. |
+| `total` | integer | yes | How many jobs are waiting in all. |
+
+<a id="schema-reviewqueueitem"></a>
+
+### ReviewQueueItem
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `title` | string | yes |  |
+| `account` | [JobPoster](#schema-jobposter) | yes |  |
+| `lead` | object | yes |  |
+| `lead.memberId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `lead.name` | string | yes |  |
+| `category` | object \| null | yes |  |
+| `category.id` | string | yes |  |
+| `category.name` | string | yes |  |
+| `submittedAt` | string (date-time) | yes | When it went to review. |
+| `flaggedPhrases` | string[] | yes | What the scam check matched the last time it ran. Never shown to the poster. |
+| `reasons` | `"unverified"` \| `"individual"` \| `"domestic"` \| `"flagged"`[] | yes | Why the job needs a look: the account is `unverified`, is an `individual`, the job is `domestic` work, or the scam check `flagged` it. Worked out from the account and job as they are now. |
 
 <a id="schema-screeningquestion"></a>
 

@@ -8,7 +8,7 @@ import type { AuditAction } from "../lib/audit-actions.js";
 import { listAuditLog } from "../services/audit.service.js";
 
 /** The staff member making the request, for the audit log. */
-function actorOf(req: Request): adminUsers.Actor {
+export function actorOf(req: Request): adminUsers.Actor {
   return { userId: authOf(req).userId, access: staffOf(req), ipAddress: req.ip ?? null };
 }
 

@@ -7,7 +7,7 @@ export interface AuditEntry {
   /** The staff user who acted, or null for a script. */
   actorId: string | null;
   action: AuditAction;
-  target?: { type: "user"; id: string };
+  target?: { type: "user" | "job"; id: string };
   /** Why, in the staff member's words. */
   reason?: string;
   details?: Prisma.InputJsonObject;

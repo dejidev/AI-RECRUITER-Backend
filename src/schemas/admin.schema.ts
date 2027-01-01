@@ -46,7 +46,7 @@ const auditAction = z.enum(AUDIT_ACTION_NAMES as [string, ...string[]]).meta({
 export const auditLogQuery = pageQuery.extend({
   actorId: id.optional().meta({ description: "Only this staff member's actions." }),
   action: auditAction.optional().meta({ description: "Only this action." }),
-  targetId: id.optional().meta({ description: "Only actions on this record, such as a user." }),
+  targetId: id.optional().meta({ description: "Only actions on this record, such as a user or a job." }),
 });
 
 export const auditEntryBody = z
@@ -59,7 +59,7 @@ export const auditEntryBody = z
       .nullable()
       .meta({ description: "The actor's account as it is now; `null` for a script, or if the account is gone." }),
     action: auditAction,
-    target: z.strictObject({ type: z.string(), id }).nullable().meta({ description: "What it was done to, such as a `user`." }),
+    target: z.strictObject({ type: z.string(), id }).nullable().meta({ description: "What it was done to: a `user` or a `job`." }),
     reason: z.string().nullable(),
     details: z.record(z.string(), z.unknown()).nullable().meta({ description: "Anything else recorded, such as what changed." }),
     ipAddress: z.string().nullable(),

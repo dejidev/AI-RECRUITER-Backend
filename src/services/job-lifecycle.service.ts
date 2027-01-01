@@ -62,14 +62,20 @@ export async function flaggedIn(job: Pick<EditableJob, "id" | "title" | "descrip
   ]);
 }
 
-/** Whether staff look at a job before it goes live. */
-function needsReview(access: AccountAccess, job: EditableJob, flagged: string[]) {
-  return (
-    access.account.verification === "unverified" ||
-    access.account.kind === "individual" ||
-    job.categoryId === ALWAYS_REVIEWED_CATEGORY ||
-    flagged.length > 0
-  );
+export type ReviewReason = "unverified" | "individual" | "domestic" | "flagged";
+
+/** Why staff should look at a job before it goes live; none means it goes live at once. */
+export function reviewReasons(
+  account: { verification: string; kind: string },
+  job: { categoryId: string | null },
+  flagged: string[],
+): ReviewReason[] {
+  const reasons: ReviewReason[] = [];
+  if (account.verification === "unverified") reasons.push("unverified");
+  if (account.kind === "individual") reasons.push("individual");
+  if (job.categoryId === ALWAYS_REVIEWED_CATEGORY) reasons.push("domestic");
+  if (flagged.length > 0) reasons.push("flagged");
+  return reasons;
 }
 
 /** The deadline a job going live gets: its own, or one DEFAULT_DEADLINE_DAYS ahead. */
@@ -89,7 +95,7 @@ export async function publishJob(access: AccountAccess, jobId: string) {
   if (missing.length > 0) throw new HttpError(409, "Finish the job before publishing it", { code: "JOB_INCOMPLETE", details: missing });
 
   const flagged = await flaggedIn(job);
-  const review = needsReview(access, job, flagged);
+  const review = reviewReasons(access.account, job, flagged).length > 0;
   const now = new Date();
   await db.$transaction(async (tx) => {
     if (access.account.verification === "unverified") {
@@ -111,5 +117,15 @@ export async function publishJob(access: AccountAccess, jobId: string) {
     });
     if (count === 0) throw new HttpError(409, "The job changed meanwhile: reload it and try again");
   });
+  return getJob(access, jobId);
+}
+
+/** Takes a job out of the review queue, back to draft, so the poster can change it. */
+export async function withdrawJob(access: AccountAccess, jobId: string) {
+  const job = await findEditableJob(access, jobId);
+  const notWaiting = (status: JobStatus) => new HttpError(409, `Only jobs waiting for review can be withdrawn: this job is ${statusWords(status)}`);
+  if (job.status !== "pending_review") throw notWaiting(job.status);
+  const { count } = await db.job.updateMany({ where: { id: job.id, status: "pending_review" }, data: { status: "draft", submittedAt: null } });
+  if (count === 0) throw new HttpError(409, "The job changed meanwhile: reload it and try again");
   return getJob(access, jobId);
 }

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { accountsRouter } from "./accounts.routes.js";
+import { adminJobsRouter } from "./admin-jobs.routes.js";
 import { adminRouter } from "./admin.routes.js";
 import { authRouter } from "./auth.routes.js";
 import { clientsRouter } from "./clients.routes.js";
@@ -37,4 +38,5 @@ v1Router.use("/accounts/:accountId/jobs/:jobId", jobLifecycleRouter);
 v1Router.use("/accounts/:accountId/jobs", jobsRouter);
 v1Router.use("/invitations", invitationsRouter);
 v1Router.use("/join-requests", myJoinRequestsRouter);
+v1Router.use("/admin/jobs", adminJobsRouter);
 v1Router.use("/admin", adminRouter);

@@ -339,7 +339,7 @@ test("only drafts are deleted, a client that jobs name stays, and a departing le
   assert.equal((await call(api.base, path(draft), { token: leadA.accessToken, method: "DELETE" })).status, 204);
   assert.equal((await call(api.base, path(draft), { token: leadA.accessToken })).status, 404);
   const live = await create(owner.accessToken, { title: "Live job" });
-  await db.job.update({ where: { id: live }, data: { status: "published" } });
+  await db.job.update({ where: { id: live }, data: { status: "published", publishedAt: new Date(), deadline: new Date(Date.now() + 7 * 86_400_000) } });
   const notDraft = await call(api.base, path(live), { token: owner.accessToken, method: "DELETE" });
   assert.equal(notDraft.status, 409);
   assert.match(notDraft.body.error.message, /Only drafts/);

@@ -13,14 +13,14 @@ import { stagesForNewJob } from "./stages.service.js";
  * Members on a job's team (team members and other leads) see it but don't edit it.
  */
 
-const jobInclude = {
+export const jobInclude = {
   lead: { select: { id: true, user: { select: { name: true } } } },
   client: { select: { id: true, name: true, confidential: true } },
   category: { select: { id: true, name: true } },
   locations: { select: { location: { select: { id: true, name: true, parent: { select: { id: true, name: true } } } } } },
 } satisfies Prisma.JobInclude;
 
-type JobRow = Prisma.JobGetPayload<{ include: typeof jobInclude }>;
+export type JobRow = Prisma.JobGetPayload<{ include: typeof jobInclude }>;
 
 /** What lists show: a few fields, without the long ones. */
 const summarySelect = {
@@ -75,13 +75,14 @@ function summaryView(job: SummaryRow, access: AccountAccess) {
   };
 }
 
-function jobView(job: JobRow, access: AccountAccess) {
+/** A whole job. canEdit: whether the caller may change it (canEditJob; never for staff). */
+export function jobView(job: JobRow, canEdit: boolean) {
   return {
     id: job.id,
     status: job.status,
     title: job.title,
     lead: { memberId: job.lead.id, name: job.lead.user.name },
-    canEdit: canEditJob(access, { leadId: job.lead.id }),
+    canEdit,
     client: job.client,
     category: job.category,
     employmentType: job.employmentType,
@@ -200,7 +201,7 @@ export async function createJob(access: AccountAccess, input: CreateJobInput) {
     },
     include: jobInclude,
   });
-  return jobView(job, access);
+  return jobView(job, true);
 }
 
 /**
@@ -238,7 +239,8 @@ export async function findEditableJob(access: AccountAccess, jobId: string) {
 }
 
 export async function getJob(access: AccountAccess, jobId: string) {
-  return jobView(await findJob(access, jobId), access);
+  const job = await findJob(access, jobId);
+  return jobView(job, canEditJob(access, job));
 }
 
 /** A page of the jobs the caller may see, newest first. */
@@ -294,7 +296,7 @@ export async function updateJob(access: AccountAccess, jobId: string, input: Upd
     },
     include: jobInclude,
   });
-  return jobView(updated, access);
+  return jobView(updated, canEditJob(access, updated));
 }
 
 /** A YYYY-MM-DD day as the Date Prisma stores in a date column. */

@@ -13,6 +13,7 @@ export const jobLifecycleRouter = Router({ mergeParams: true });
 const editors = [requireAuth, requireAccountPermission("jobs.create")];
 
 jobLifecycleRouter.post("/publish", ...editors, lifecycle.publishJob);
+jobLifecycleRouter.post("/withdraw", ...editors, lifecycle.withdrawJob);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
 const tags = ["Jobs"];
@@ -36,6 +37,24 @@ export const jobLifecyclePaths: ZodOpenApiPathsObject = {
           "CannotPublish",
           "`JOB_INCOMPLETE`: the job needs more before it can be published; `details` lists each field, such as `description` (at least 100 characters), `categoryId`, `employmentType`, `workArrangement`, `locationIds` (unless remote), `externalUrl` (for external jobs) or `deadline` (passed). `CONFLICT`: the job isn't a draft, or an unverified account already has 5 jobs live or waiting for review.",
         ),
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/jobs/{jobId}/withdraw": {
+    post: {
+      tags,
+      summary: "Take a job out of review",
+      description: "For the owner and admins, and the job's lead. A job waiting for review goes back to draft, to change it and publish again. No body.",
+      ...signedIn,
+      requestParams: { path: jobParams },
+      responses: {
+        200: jsonResponse("The job, now a `draft`.", jobBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: cannotChangeJob,
+        404: jobNotFound,
+        409: errorResponse("NotInReview", "The job isn't waiting for review: `CONFLICT`."),
         500: errorResponses.internalError,
       },
     },

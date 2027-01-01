@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { db } from "../src/lib/db.js";
+import { adminJobBody, reviewQueueBody } from "../src/schemas/admin-jobs.schema.js";
 import { dateInLagos, jobBody } from "../src/schemas/jobs.schema.js";
 import { call, signedInUser, startApi, testEmails, type Reply } from "./api.js";
+import { deleteTestRoles, staffUser } from "./staff.js";
 import { ownerWithCompany, signedInMember } from "./team.js";
 
 // A job's life after the draft: publishing, review, pausing, closing and expiry.
@@ -15,6 +17,7 @@ after(async () => {
   await api.close();
   await db.hiringAccount.deleteMany({ where: { id: { in: accountIds } } });
   await db.user.deleteMany({ where: { email: { in: emails.all } } });
+  await deleteTestRoles();
   await db.$disconnect();
 });
 
@@ -168,4 +171,99 @@ test("the database keeps each status's fields", async () => {
     await assert.rejects(db.job.create({ data: { ...base, ...data } }), why);
   }
   await db.job.create({ data: { ...base, status: "closed", publishedAt: now, closedAt: now, closeReason: "filled" } });
+});
+
+test("staff work through the review queue oldest first, approving or sending back with a note, and each decision is audited", async () => {
+  const moderator = await staffUser(api.base, emails, { permissions: ["jobs.moderate"] });
+  const otherStaff = await staffUser(api.base, emails, { permissions: ["users.read"] });
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const token = owner.accessToken;
+  const admin = (path: string, options: { method?: string; body?: object; token?: string } = {}) =>
+    call(api.base, `/v1/admin/jobs${path}`, { token: moderator.accessToken, ...options });
+
+  const paths = [
+    await draft(accountId, token),
+    await draft(accountId, token, { ...COMPLETE, description: `${COMPLETE.description} Pay a refundable deposit before you start.` }),
+    await draft(accountId, token),
+  ];
+  const ids = paths.map((path) => path.split("/").pop()!);
+  for (const path of paths) assert.equal((await publish(path, token)).body.status, "pending_review", "an unverified account");
+  // Oldest first: the second went in first.
+  for (const [i, id] of [ids[1], ids[0], ids[2]].entries()) {
+    await db.job.update({ where: { id: id! }, data: { submittedAt: new Date(Date.UTC(2001, 0, 1, 0, 0, i)) } });
+  }
+
+  const queue = await admin("/review-queue?limit=100");
+  assert.equal(queue.status, 200, JSON.stringify(queue.body));
+  const { data, total } = reviewQueueBody.parse(queue.body);
+  const mine = data.filter((item) => ids.includes(item.id));
+  assert.deepEqual(mine.map((item) => item.id), [ids[1], ids[0], ids[2]]);
+  assert.ok(total >= 3);
+  assert.deepEqual(mine[0]!.reasons, ["unverified", "flagged"]);
+  assert.deepEqual(mine[0]!.flaggedPhrases, ["refundable deposit"]);
+  assert.deepEqual(mine[1]!.reasons, ["unverified"]);
+  assert.equal(mine[1]!.account.verification, "unverified");
+  assert.equal(mine[1]!.category?.id, "software-development");
+  assert.equal((await admin("/review-queue?limit=1")).body.data.length, 1);
+  assert.equal((await admin("/review-queue", { token })).status, 403, "posters don't see the queue");
+  assert.equal((await admin("/review-queue", { token: otherStaff.accessToken })).status, 403, "nor staff without jobs.moderate");
+  assert.equal((await admin(`/${ids[0]}/approve`, { method: "POST", token: otherStaff.accessToken })).status, 403);
+
+  const seen = await admin(`/${ids[1]}`);
+  assert.equal(seen.status, 200, JSON.stringify(seen.body));
+  const full = adminJobBody.parse(seen.body);
+  assert.equal(full.canEdit, false);
+  assert.deepEqual(full.reasons, ["unverified", "flagged"]);
+  assert.equal(full.submittedAt, new Date(Date.UTC(2001, 0, 1)).toISOString());
+
+  // Approve: live, with a deadline.
+  let res = await admin(`/${ids[0]}/approve`, { method: "POST" });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.status, "published");
+  assert.equal(res.body.deadline, inDays(30));
+  assert.equal(res.body.submittedAt, null);
+  assert.equal((await call(api.base, paths[0]!, { token })).body.status, "published", "the poster sees it live");
+  assert.equal((await admin(`/${ids[0]}/approve`, { method: "POST" })).status, 409, "only waiting jobs");
+
+  // Send back: a draft with a note the poster sees, until they publish again.
+  assert.equal((await admin(`/${ids[1]}/reject`, { method: "POST", body: { reason: "  " } })).status, 400, "a reason is required");
+  res = await admin(`/${ids[1]}/reject`, { method: "POST", body: { reason: "  Take out the deposit: candidates never pay.  " } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.status, "draft");
+  const asPoster = await call(api.base, paths[1]!, { token });
+  assert.equal(asPoster.body.reviewNote, "Take out the deposit: candidates never pay.");
+  assert.ok(!("flaggedPhrases" in asPoster.body));
+  assert.equal((await admin(`/${ids[1]}/approve`, { method: "POST" })).status, 409, "a draft isn't approved");
+  assert.equal((await call(api.base, paths[1]!, { method: "PATCH", token, body: { description: COMPLETE.description } })).status, 200);
+  res = await publish(paths[1]!, token);
+  assert.equal(res.body.status, "pending_review");
+  assert.equal(res.body.reviewNote, null, "publishing again clears the note");
+
+  // The poster takes one out of review.
+  res = await call(api.base, `${paths[2]}/withdraw`, { method: "POST", token });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.status, "draft");
+  assert.equal((await call(api.base, `${paths[2]}/withdraw`, { method: "POST", token })).status, 409);
+  assert.equal((await admin(`/${ids[2]}/reject`, { method: "POST", body: { reason: "Too late" } })).status, 409);
+
+  // A passed deadline, or an account that can't post, isn't approved.
+  await db.job.update({ where: { id: ids[1]! }, data: { deadline: new Date(`${inDays(-1)}T00:00:00Z`) } });
+  res = await admin(`/${ids[1]}/approve`, { method: "POST" });
+  assert.equal(res.status, 409);
+  assert.match(res.body.error.message, /deadline has passed/);
+  await db.job.update({ where: { id: ids[1]! }, data: { deadline: null } });
+  await db.hiringAccount.update({ where: { id: accountId }, data: { status: "suspended" } });
+  res = await admin(`/${ids[1]}/approve`, { method: "POST" });
+  assert.equal(res.status, 409);
+  assert.match(res.body.error.message, /suspended/);
+
+  const audits = await db.auditLog.findMany({ where: { targetId: { in: ids } }, orderBy: { id: "asc" } });
+  assert.deepEqual(
+    audits.map((row) => [row.action, row.targetType, row.targetId, row.actorId, row.reason]),
+    [
+      ["jobs.approve", "job", ids[0], moderator.userId, null],
+      ["jobs.reject", "job", ids[1], moderator.userId, "Take out the deposit: candidates never pay."],
+    ],
+  );
+  assert.equal((await admin("/not-a-job")).status, 400);
 });
