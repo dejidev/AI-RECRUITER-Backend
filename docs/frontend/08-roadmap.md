@@ -1,6 +1,6 @@
 # What's coming
 
-The API is built in 40 milestones; 1 to 16 are done (signing in, accounts, two-step verification, staff, hiring accounts and teams). This page lists what the rest will add, so the frontend can leave room for it.
+The API is built in 40 milestones; 1 to 18 are done (signing in, accounts, two-step verification, staff, hiring accounts and teams, and job drafts with their stages, screening questions and teams). This page lists what the rest will add, so the frontend can leave room for it.
 
 **These are plans, not promises.** Paths, fields and rules can change while a milestone is built. Build against [api-reference.md](api-reference.md), which only lists what exists, and regenerate it after each milestone (`npm run docs:api`). The full plan is in [../TECHNICAL_PLAN.md](../TECHNICAL_PLAN.md) and progress in [../PROGRESS.md](../PROGRESS.md).
 
@@ -12,11 +12,9 @@ Below, every path starts with `/v1`, and `…` stands for `/v1/accounts/{account
 
 See [09-jobs.md](09-jobs.md): creating, listing, editing and deleting drafts, who sees which jobs, and the lists for the job form (`GET /v1/meta/categories`, `/locations` and `/skills`).
 
-### 18. Questions, stages and the job team
+### 18. Questions, stages and the job team (built)
 
-- `PUT …/jobs/{jobId}/questions`: screening questions for applicants.
-- `GET`, `POST …/jobs/{jobId}/stages`; `PATCH`, `DELETE …/stages/{stageId}`; `PUT …/stages/order`. Each job starts with a copy of the [pipeline template](06-hiring-accounts-and-teams.md#the-pipeline-template). Deleting a stage moves its candidates to a stage the person chooses.
-- `GET`, `PUT …/jobs/{jobId}/team`: who works on the job. Team members see only the jobs they're on.
+See [09-jobs.md](09-jobs.md#stages): each job's own stages, its screening questions and dealbreakers, and its team, who see the job without editing it.
 
 ### 19. Publishing and the job's life
 
@@ -42,7 +40,7 @@ Seekers see a simple status worked out from the stage's type, not the stage's na
 
 ## Phase 6: the pipeline (milestones 23–27)
 
-- **Applicants (23):** `GET …/jobs/{jobId}/applications` with filters (stage, score, skills, experience, tags, text) and sorting; one application's detail; `POST …/applications/{appId}/move` (with history), `/reject` (with a reason, optionally emailing them) and `POST …/applications/bulk`. A board with a column per stage, and a list view, are the usual screens.
+- **Applicants (23):** `GET …/jobs/{jobId}/applications` with filters (stage, score, skills, experience, tags, text) and sorting; one application's detail; `POST …/applications/{appId}/move` (with history), `/reject` (with a reason, optionally emailing them) and `POST …/applications/bulk`. Deleting a stage that has candidates in it will ask which stage to move them to. A board with a column per stage, and a list view, are the usual screens.
 - **Working with candidates (24):** notes, star ratings, tags, resume download links, and a search of everyone who has applied to the account (`…/candidates`).
 - **CV import (25):** upload many CVs or a zip into a job (`POST …/jobs/{jobId}/imports`), with progress (`GET …/imports/{importId}`). Imported people get an email and can remove themselves at `/candidate-opt-out/{token}` (a new email link page).
 - **Notifications and analytics (26):** in-app notifications (a bell with a count) and numbers per job and per account: funnel, conversion, time in each stage, sources.

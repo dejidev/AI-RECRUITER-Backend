@@ -53,12 +53,13 @@ function locationsView(rows: JobRow["locations"]) {
     );
 }
 
-function summaryView(job: SummaryRow) {
+function summaryView(job: SummaryRow, access: AccountAccess) {
   return {
     id: job.id,
     status: job.status,
     title: job.title,
     lead: { memberId: job.lead.id, name: job.lead.user.name },
+    canEdit: canEditJob(access, { leadId: job.lead.id }),
     client: job.client,
     category: job.category,
     employmentType: job.employmentType,
@@ -72,12 +73,13 @@ function summaryView(job: SummaryRow) {
   };
 }
 
-function jobView(job: JobRow) {
+function jobView(job: JobRow, access: AccountAccess) {
   return {
     id: job.id,
     status: job.status,
     title: job.title,
     lead: { memberId: job.lead.id, name: job.lead.user.name },
+    canEdit: canEditJob(access, { leadId: job.lead.id }),
     client: job.client,
     category: job.category,
     employmentType: job.employmentType,
@@ -192,7 +194,7 @@ export async function createJob(access: AccountAccess, input: CreateJobInput) {
     },
     include: jobInclude,
   });
-  return jobView(job);
+  return jobView(job, access);
 }
 
 /**
@@ -230,7 +232,7 @@ export async function findEditableJob(access: AccountAccess, jobId: string) {
 }
 
 export async function getJob(access: AccountAccess, jobId: string) {
-  return jobView(await findJob(access, jobId));
+  return jobView(await findJob(access, jobId), access);
 }
 
 /** A page of the jobs the caller may see, newest first. */
@@ -242,7 +244,7 @@ export async function listJobs(access: AccountAccess, query: JobListQuery) {
   };
   const rows = await db.job.findMany({ ...pageArgs(query, { AND: [visibleTo(access), filters] }), select: summarySelect });
   const page = toPage(rows, query);
-  return { data: page.data.map(summaryView), nextCursor: page.nextCursor };
+  return { data: page.data.map((row) => summaryView(row, access)), nextCursor: page.nextCursor };
 }
 
 /**
@@ -286,7 +288,7 @@ export async function updateJob(access: AccountAccess, jobId: string, input: Upd
     },
     include: jobInclude,
   });
-  return jobView(updated);
+  return jobView(updated, access);
 }
 
 /** A YYYY-MM-DD day as the Date Prisma stores in a date column. */

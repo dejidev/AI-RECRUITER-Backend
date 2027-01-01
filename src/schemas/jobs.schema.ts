@@ -196,6 +196,9 @@ export const jobBody = z
     status: z.enum(JOB_STATUSES),
     title: z.string(),
     lead: z.strictObject({ memberId: id, name: z.string() }).meta({ description: "Who runs the job." }),
+    canEdit: z.boolean().meta({
+      description: "Whether the caller may change the job, its stages, questions and team: the owner and admins, and its lead. People on its team only see it.",
+    }),
     client: z
       .strictObject({ id, name: z.string(), confidential: z.boolean() })
       .nullable()
@@ -249,6 +252,7 @@ export const jobSummaryBody = jobBody
     status: true,
     title: true,
     lead: true,
+    canEdit: true,
     client: true,
     category: true,
     employmentType: true,

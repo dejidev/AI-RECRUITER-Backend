@@ -273,3 +273,66 @@ test("changes to a job's stages keep the rules", async () => {
   assert.equal((await call(api.base, `${path}/${screening.id}`, { method: "DELETE", token: otherLead.accessToken })).status, 404);
   assert.deepEqual((await stagesOf(accountId, jobId, token)).map((s) => s.id), ids, "nothing else changed");
 });
+
+test("done when: a job's stages can be added, renamed, reordered and deleted, always within the rules", async () => {
+  const { accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  const lead = await signedInMember(api.base, emails, accountId, "lead_hiring_manager");
+  const token = lead.accessToken;
+  const jobId = await newJob(accountId, token, "Store manager");
+  const path = stagesPath(accountId, jobId);
+
+  // The rules, checked after every change from what the database holds.
+  async function rulesHold() {
+    const rows = await db.jobStage.findMany({ where: { jobId }, orderBy: { position: "asc" } });
+    assert.ok(rows.length >= 4 && rows.length <= 20, "4 to 20 stages");
+    assert.deepEqual(rows.map((r) => r.position), rows.map((_, i) => i), "numbered from 0 with no gaps");
+    assert.deepEqual(rows.map((r) => r.type === "applied"), rows.map((_, i) => i === 0), "the one applied stage first");
+    assert.deepEqual(rows.slice(-3).map((r) => r.type).sort(), ["hired", "rejected", "withdrawn"], "hired, rejected and withdrawn last");
+    assert.equal(new Set(rows.map((r) => r.name.toLowerCase())).size, rows.length, "names unique in any case");
+    return rows;
+  }
+  const send = (method: string, sub: string, body?: object) => call(api.base, `${path}${sub}`, { method, token, body });
+  await rulesHold();
+
+  // Added.
+  assert.equal((await send("POST", "", { name: "Phone screen", type: "screening", position: 1 })).status, 201);
+  assert.equal((await send("POST", "", { name: "Reference check", type: "other" })).status, 201);
+  assert.equal((await send("POST", "", { name: "phone SCREEN", type: "other" })).status, 400, "not a name in use");
+  let rows = await rulesHold();
+  const id = (name: string) => rows.find((r) => r.name === name)!.id;
+
+  // Renamed, the fixed stages too.
+  assert.equal((await send("PATCH", `/${id("Shortlisted")}`, { name: "Longlist" })).status, 200);
+  assert.equal((await send("PATCH", `/${id("Hired")}`, { name: "Offer accepted" })).status, 200);
+  assert.equal((await send("PATCH", `/${id("Offer")}`, { name: "phone screen" })).status, 400, "not a name in use");
+  rows = await rulesHold();
+
+  // Reordered: the reference check straight after applying.
+  const reference = id("Reference check");
+  const order = [rows[0]!.id, reference, ...rows.slice(1).map((r) => r.id).filter((s) => s !== reference)];
+  assert.equal((await send("PUT", "/order", { stageIds: order })).status, 200);
+  const moved = [...order.slice(0, -3), order.at(-1)!, ...order.slice(-3, -1)];
+  assert.equal((await send("PUT", "/order", { stageIds: moved })).status, 400, "the fixed stages stay where they are");
+  rows = await rulesHold();
+
+  // Deleted.
+  assert.equal((await send("DELETE", `/${id("Assessment")}`)).status, 204);
+  assert.equal((await send("DELETE", `/${id("Offer accepted")}`)).status, 409, "not a fixed stage");
+  rows = await rulesHold();
+
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.type]),
+    [
+      ["Applied", "applied"],
+      ["Reference check", "other"],
+      ["Phone screen", "screening"],
+      ["AI screened", "screening"],
+      ["Longlist", "shortlisted"],
+      ["Interview", "interview"],
+      ["Offer", "offer"],
+      ["Offer accepted", "hired"],
+      ["Rejected", "rejected"],
+      ["Withdrawn", "withdrawn"],
+    ],
+  );
+});

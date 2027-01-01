@@ -52,7 +52,11 @@ test("a job's lead chooses its team; the team sees the job but doesn't edit it",
     }
     const list = await call(api.base, listPath, { token: who.accessToken });
     assert.deepEqual(list.body.data.map((j: { id: string }) => j.id), [created.body.id], "and lists it");
+    assert.equal(list.body.data[0].canEdit, false, "but can't edit it");
+    assert.equal((await call(api.base, jobPath, { token: who.accessToken })).body.canEdit, false);
   }
+  assert.equal((await call(api.base, jobPath, { token: lead.accessToken })).body.canEdit, true, "the lead can");
+  assert.equal((await call(api.base, jobPath, { token: owner.accessToken })).body.canEdit, true, "and the owner");
   assert.equal((await call(api.base, jobPath, { token: outsider.accessToken })).status, 404, "others don't");
   assert.deepEqual((await call(api.base, listPath, { token: outsider.accessToken })).body.data, []);
 

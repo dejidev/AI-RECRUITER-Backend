@@ -1,17 +1,18 @@
 # Jobs
 
-A hiring account's jobs. Today they're drafts: created, listed, edited and deleted. Publishing, screening questions, stages and the job's team come next ([08-roadmap.md](08-roadmap.md)). Every endpoint is in the [API reference](api-reference.md#jobs).
+A hiring account's jobs. Today they're drafts: created, listed, edited and deleted, each with its own stages, screening questions and team. Publishing comes next ([08-roadmap.md](08-roadmap.md)). Every endpoint is in the [API reference](api-reference.md#jobs).
 
 ## Who does what
 
 | | Owner | Admin | Lead hiring manager | Team member |
 | --- | --- | --- | --- | --- |
 | Create a job | ✓ | ✓ | ✓ (they lead it) | |
-| See and edit jobs | Every job | Every job | The jobs they lead | None yet: the jobs they're put on, from milestone 18 |
+| See jobs | Every job | Every job | The jobs they lead, and the jobs whose team they're on | The jobs whose team they're on |
+| Edit a job, its stages, questions and team | Every job | Every job | The jobs they lead | |
 | Choose or change a job's lead | ✓ | ✓ | | |
 | Delete a draft | ✓ | ✓ | Their own | |
 
-Each job has a **lead** who runs it. A job a person can't see answers `404`, as if it didn't exist. Show "Post a job" only to the owner, admins and leads.
+Each job has a **lead** who runs it, and can have a **team** who work on it without leading it ([below](#the-jobs-team)). A job a person can't see answers `404`, as if it didn't exist. One they see but don't edit (they're on its team) answers `403` to any change, so hide the edit controls: every job and job summary has `canEdit`, `true` when the caller may change it. Show "Post a job" only to the owner, admins and leads.
 
 ## The lists for the form
 
@@ -111,13 +112,66 @@ The API sends codes; show words. Suggested labels:
 - `null` clears an optional field, such as `categoryId` or `deadline`.
 - **A list replaces the old one**: send the whole list (`[]` empties it), not just the new item.
 - Changing `workArrangement` to `on_site` clears the remote limits, and changing `applyMode` away from `external` clears `externalUrl`, unless the request sends them too.
-- The owner and admins can hand the job to another lead with `leadId`. The old lead stops seeing it.
+- The owner and admins can hand the job to another lead with `leadId`. The old lead stops seeing it, unless they're on its team. A lead on the team who's handed the job leaves the team, since they edit it now.
 
 Two people editing the same job at once: the last save wins, field by field. Reload the job after saving (the response is the saved job) rather than keeping the form's copy.
 
 ## Deleting
 
 `DELETE …/jobs/{jobId}` deletes a draft (`204`). Other jobs answer `409`: once published they're closed instead (milestone 19), so their applications stay. Ask for confirmation first.
+
+## Stages
+
+Each job has its own stages: a copy of the account's [pipeline template](06-hiring-accounts-and-teams.md#the-pipeline-template) when it's created. Changing the template later doesn't change existing jobs. `GET …/jobs/{jobId}/stages` returns them in order for anyone who can see the job:
+
+```json
+{ "data": [{ "id": "…", "name": "Applied", "type": "applied", "scheduling": null }, { "id": "…", "name": "Interview", "type": "interview", "scheduling": "fixed_time" }] }
+```
+
+The rules, which the API and the database both keep:
+
+- 4 to 20 stages. `applied` is always first, and `hired`, `rejected` and `withdrawn` always last. These four fixed stages can be renamed, but not moved or deleted.
+- Names are 1 to 40 characters, unique within the job in any case.
+- A stage's `type` never changes, because what job seekers see and how reports count depend on it. To change one, add a new stage and delete the old.
+- Interview stages have a `scheduling` mode: `fixed_time` (the recruiter sets the time; new stages start with it) or `pick_slot` (the candidate picks one of the times offered, from milestone 31). Other stages have `null`.
+
+Changes, for those who edit the job. Each answers the job's stages afterwards (except the delete), so replace the screen's copy with the response:
+
+| Change | Request | Notes |
+| --- | --- | --- |
+| Add | `POST …/stages` with `name`, `type`, and optionally `scheduling` and `position` | Any type but the four fixed ones. It goes just before hired, rejected and withdrawn unless `position` says where, counting from 0 (1 is straight after applied). `201`; `409` when the job has 20 stages |
+| Rename, schedule | `PATCH …/stages/{stageId}` with `name`, `scheduling` or both | `scheduling` only on interview stages |
+| Reorder | `PUT …/stages/order` with `stageIds`: every stage once, in the new order | The fixed stages stay where they are, so let people drag only the stages between them |
+| Delete | `DELETE …/stages/{stageId}` | `204`. Not a fixed stage (`409`). From milestone 23, deleting a stage with candidates in it asks where to move them |
+
+A `400` names the field: `name` for a name another stage uses, `position`, `scheduling` or `stageIds`. When two people change one job's stages at once, the changes happen one after the other, and each response is the list as it stands.
+
+## Screening questions
+
+Questions applicants answer when they apply (applying arrives in milestone 22). `GET …/jobs/{jobId}/questions` returns `{ data: [...] }` in the order applicants see them; `PUT` with `{ "questions": [...] }` replaces the whole list, up to 10 (`[]` removes them all). Each question:
+
+| Field | What to send |
+| --- | --- |
+| `prompt` | 1 to 300 characters, unique within the job in any case |
+| `type` | `yes_no`, `single_choice` (one of the options), `multiple_choice` (any number of them) or `short_text` (answers up to 500 characters) |
+| `required` | `true` unless sent |
+| `options` | For the two choice types, 2 to 10, each up to 100 characters, unique in any case. Empty for the others |
+| `acceptedAnswers` | A dealbreaker: the answers that pass. Empty for none. Only on required questions, and never on short text. For yes/no, `["yes"]` or `["no"]`; for choices, some of the options but not all. A `multiple_choice` applicant passes by picking at least one |
+
+Applicants who fail a dealbreaker will be rejected automatically once applying arrives (milestone 22), so say so next to the toggle.
+
+**Send each question back with its `id`.** A question sent with an `id` keeps it, and later its answers; one sent without is new; the job's questions left out are deleted. A kept question's `type` can't change (`400` on `questions.N.type`): to change it, send the question without its `id`.
+
+A good editor: a list people can reorder, each question a card with the prompt, type, a required switch, the options, and a "Dealbreaker" switch that shows which answers pass. Save the whole list with one `PUT`, then replace the editor's copy with the response, which gives new questions their ids. A `400` names the field by position, such as `questions.2.acceptedAnswers.0`.
+
+## The job's team
+
+People who work on a job without leading it: team members and other lead hiring managers in the account. They see the job, its stages, questions and team, and find it in their jobs list, but don't edit it (`canEdit` is `false`). The owner and admins see every job already, so they're not put on teams.
+
+- `GET …/jobs/{jobId}/team` returns `{ data: [{ memberId, name, role }] }` by name, for anyone who can see the job.
+- `PUT …/jobs/{jobId}/team` with `{ "memberIds": [...] }` replaces it, for those who edit the job: up to 50 membership ids, from the members list (`role` `team_member` or `lead_hiring_manager`, and not the job's lead). A `400` names the id by position, such as `memberIds.2`. A multi-select of the account's members, without the owner, admins and the lead, fits.
+
+People leave a team on their own when they're removed from the account or made an admin, and leave a job's team when they become its lead.
 
 ## When a lead leaves
 

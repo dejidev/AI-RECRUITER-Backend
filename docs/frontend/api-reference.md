@@ -2253,6 +2253,7 @@ One of, option 2:
 | `lead` | object | yes | Who runs the job. |
 | `lead.memberId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `lead.name` | string | yes |  |
+| `canEdit` | boolean | yes | Whether the caller may change the job, its stages, questions and team: the owner and admins, and its lead. People on its team only see it. |
 | `client` | object \| null | yes | For an agency's job: the client. Listings show "Confidential client" when `confidential`. |
 | `client.id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `client.name` | string | yes |  |
@@ -2330,6 +2331,7 @@ What a list of jobs shows. `GET` one job for every field.
 | `lead` | object | yes | Who runs the job. |
 | `lead.memberId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `lead.name` | string | yes |  |
+| `canEdit` | boolean | yes | Whether the caller may change the job, its stages, questions and team: the owner and admins, and its lead. People on its team only see it. |
 | `client` | object \| null | yes | For an agency's job: the client. Listings show "Confidential client" when `confidential`. |
 | `client.id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `client.name` | string | yes |  |

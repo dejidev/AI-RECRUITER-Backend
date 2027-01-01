@@ -16,7 +16,7 @@ The backend is the source of truth. If something here disagrees with the live AP
 | [06-hiring-accounts-and-teams.md](06-hiring-accounts-and-teams.md) | Hiring accounts, members and roles, invitations, join requests, domain verification, agency clients, the pipeline template |
 | [07-screens-and-flows.md](07-screens-and-flows.md) | A suggested page map, and the main journeys through it |
 | [08-roadmap.md](08-roadmap.md) | What the API adds next, milestone by milestone, so screens can be planned ahead |
-| [09-jobs.md](09-jobs.md) | Job drafts: the job form and its lists, who sees and edits what, editing, deleting |
+| [09-jobs.md](09-jobs.md) | Job drafts: the job form and its lists, who sees and edits what, editing, deleting, stages, screening questions and the job's team |
 | [api-reference.md](api-reference.md) | Every endpoint: parameters, body fields, responses and errors (generated from the code) |
 
 ## What the API does today
@@ -25,7 +25,7 @@ The backend is the source of truth. If something here disagrees with the live AP
 - **Hiring accounts:** companies, agencies and individuals; profiles and logos; finding an existing company; domain verification.
 - **Teams:** members with four roles, invitations, join requests (approved automatically for a work email at a verified company), leaving and transferring ownership.
 - **For agencies:** their client list. **For every account:** the pipeline template, the stages new jobs start with.
-- **Jobs:** drafts with every field, listed, read, edited and deleted; the lists of categories, Nigerian states and cities, and skill names for the job form.
+- **Jobs:** drafts with every field, listed, read, edited and deleted, each with its own stages, screening questions and team; the lists of categories, Nigerian states and cities, and skill names for the job form.
 - **Staff basics:** the staff role and permissions, the audit log.
 
 Publishing jobs, the public job board, job seeker profiles, applying, the hiring pipeline, AI screening, interviews and billing come next, in that order. [08-roadmap.md](08-roadmap.md) lists them.
