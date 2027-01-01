@@ -598,7 +598,7 @@ The worker is a second process from the same codebase (`src/worker.ts`, `npm run
 | --- | --- | --- |
 | 35 | Users and staff: dashboard numbers, user search and status changes, staff management | Every staff action appears in the audit log |
 | 36 | Hiring account tools: verify, block, suspend, merge, mark distinct, transfer ownership, credits | A merge moves jobs, members, candidates and credits |
-| 37 | Moderation and settings: job review queue, take-downs, reports, site settings, lists, AI and billing views | A rejected job's poster receives the reason |
+| 37 | Moderation and settings: emailing a job's poster about review decisions (the queue itself comes in milestone 19), take-downs, reports, site settings such as the scam phrases, lists, AI and billing views | A rejected job's poster receives the reason |
 
 ### Phase 11: Launch
 
