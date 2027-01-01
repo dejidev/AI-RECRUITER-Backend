@@ -24,6 +24,12 @@ export const MAX_PAY = 1_000_000_000;
 
 export const jobParams = accountParams.extend({ jobId: id });
 
+export const closeJobBody = z
+  .strictObject({
+    reason: z.enum(JOB_CLOSE_REASONS).meta({ description: "`filled`: someone was hired. `cancelled`: no one will be." }),
+  })
+  .meta({ id: "CloseJob" });
+
 const lagosDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" });
 
 /** A day in Nigeria (West Africa Time), as YYYY-MM-DD. Deadlines are Nigerian dates. */

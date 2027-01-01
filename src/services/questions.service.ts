@@ -3,7 +3,8 @@ import { db } from "../lib/db.js";
 import { fieldError, HttpError } from "../lib/http.js";
 import type { AccountAccess } from "../middleware/account.js";
 import type { QuestionInput } from "../schemas/questions.schema.js";
-import { findEditableJob, findJob } from "./jobs.service.js";
+import { recheckAfterEdit } from "./job-rules.js";
+import { findChangeableJob, findJob } from "./jobs.service.js";
 
 /*
  * A job's screening questions. The list is replaced as a whole; questions sent with an id keep
@@ -24,12 +25,12 @@ export async function listQuestions(access: AccountAccess, jobId: string) {
 
 /**
  * Replaces the job's questions with these, in this order. The job row stays locked until the
- * change is saved, as with stages.
+ * change is saved, as with stages. Closed and expired jobs' questions don't change.
  */
 export async function setQuestions(access: AccountAccess, jobId: string, questions: QuestionInput[]) {
-  const job = await findEditableJob(access, jobId);
+  const job = await findChangeableJob(access, jobId);
   try {
-    return await save(job.id, questions);
+    return await save(job.id, job.categoryId, questions);
   } catch (err) {
     // Prompts are checked first, but the database compares them its own way.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw fieldError("questions", "two questions ask the same thing");
@@ -37,7 +38,7 @@ export async function setQuestions(access: AccountAccess, jobId: string, questio
   }
 }
 
-function save(jobId: string, questions: QuestionInput[]) {
+function save(jobId: string, categoryId: string | null, questions: QuestionInput[]) {
   return db.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Job" WHERE "id" = ${jobId}::uuid FOR UPDATE`;
     if (locked.length === 0) throw new HttpError(404, "Job not found");
@@ -63,6 +64,8 @@ function save(jobId: string, questions: QuestionInput[]) {
     }
     const added = placed.flatMap(({ id, ...fields }) => (id === undefined ? [{ ...fields, jobId }] : []));
     if (added.length > 0) await tx.screeningQuestion.createMany({ data: added });
+    // Questions count for the scam check, and it can send a live job back to review.
+    await recheckAfterEdit(tx, jobId, categoryId);
     return { data: (await tx.screeningQuestion.findMany({ where: { jobId }, ...ordered })).map(questionView) };
   });
 }

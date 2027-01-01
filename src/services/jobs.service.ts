@@ -5,6 +5,7 @@ import { fieldError, HttpError } from "../lib/http.js";
 import { pageArgs, toPage } from "../lib/pagination.js";
 import type { AccountAccess } from "../middleware/account.js";
 import type { CreateJobInput, JobListQuery, UpdateJobInput } from "../schemas/jobs.schema.js";
+import { dayToDate, FINAL_STATUSES, finishedJob, LIVE_STATUSES, recheckAfterEdit } from "./job-rules.js";
 import { stagesForNewJob } from "./stages.service.js";
 
 /*
@@ -238,6 +239,13 @@ export async function findEditableJob(access: AccountAccess, jobId: string) {
   return job;
 }
 
+/** A job the caller may change, and that isn't closed or expired: those don't change. */
+export async function findChangeableJob(access: AccountAccess, jobId: string) {
+  const job = await findEditableJob(access, jobId);
+  if (FINAL_STATUSES.includes(job.status)) throw finishedJob(job.status);
+  return job;
+}
+
 export async function getJob(access: AccountAccess, jobId: string) {
   const job = await findJob(access, jobId);
   return jobView(job, canEditJob(access, job));
@@ -260,9 +268,14 @@ export async function listJobs(access: AccountAccess, query: JobListQuery) {
  * clears them unless they're sent too: an on-site job has no remote limits, and only external
  * jobs have a link.
  */
+/**
+ * Changes a job. Closed and expired jobs don't change. One that isn't a draft must stay complete,
+ * and the scam check runs again (services/job-rules.ts): it can send a live job back to review.
+ */
 export async function updateJob(access: AccountAccess, jobId: string, input: UpdateJobInput) {
-  const job = await findEditableJob(access, jobId);
+  const job = await findChangeableJob(access, jobId);
   const { leadId, clientId, categoryId, locationIds, ...fields } = input;
+  if (fields.deadline === null && LIVE_STATUSES.includes(job.status)) throw fieldError("deadline", "can't be removed from a live job");
 
   const workArrangement = fields.workArrangement === undefined ? job.workArrangement : fields.workArrangement;
   if (fields.workArrangement !== undefined && workArrangement !== "remote" && workArrangement !== "hybrid") {
@@ -284,24 +297,22 @@ export async function updateJob(access: AccountAccess, jobId: string, input: Upd
   const lead = leadId === undefined || leadId === job.leadId ? job.leadId : await chooseLead(access, leadId);
   await checkReferences(access, { clientId, categoryId, locationIds });
 
-  const updated = await db.job.update({
-    where: { id: job.id },
-    data: {
-      ...fields,
-      ...(fields.deadline !== undefined && { deadline: dayToDate(fields.deadline) }),
-      leadId: lead,
-      ...(clientId !== undefined && { clientId }),
-      ...(categoryId !== undefined && { categoryId }),
-      ...(locationIds && { locations: { deleteMany: {}, create: locationIds.map((locationId) => ({ locationId })) } }),
-    },
-    include: jobInclude,
+  const updated = await db.$transaction(async (tx) => {
+    await tx.job.update({
+      where: { id: job.id },
+      data: {
+        ...fields,
+        ...(fields.deadline !== undefined && { deadline: dayToDate(fields.deadline) }),
+        leadId: lead,
+        ...(clientId !== undefined && { clientId }),
+        ...(categoryId !== undefined && { categoryId }),
+        ...(locationIds && { locations: { deleteMany: {}, create: locationIds.map((locationId) => ({ locationId })) } }),
+      },
+    });
+    await recheckAfterEdit(tx, job.id, job.categoryId);
+    return tx.job.findUniqueOrThrow({ where: { id: job.id }, include: jobInclude });
   });
   return jobView(updated, canEditJob(access, updated));
-}
-
-/** A YYYY-MM-DD day as the Date Prisma stores in a date column. */
-export function dayToDate(day: string | null) {
-  return day === null ? null : new Date(`${day}T00:00:00Z`);
 }
 
 /** Deletes a draft. Published jobs are closed instead (milestone 19), so their history stays. */

@@ -6,7 +6,7 @@ import { requireAccountPermission } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
 import { jobParams } from "../schemas/jobs.schema.js";
 import { addStageBody, jobStageListBody, reorderStagesBody, stageParams, updateStageBody } from "../schemas/stages.schema.js";
-import { cannotChangeJob, jobNotFound } from "./jobs.routes.js";
+import { cannotChangeJob, jobFinished, jobNotFound } from "./jobs.routes.js";
 
 /** A job's stages, under /v1/accounts/:accountId/jobs/:jobId/stages. */
 export const stagesRouter = Router({ mergeParams: true });
@@ -68,7 +68,7 @@ export const stagePaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotEdit,
         404: jobNotFound,
-        409: errorResponse("TooManyStages", "The job already has 20 stages: `CONFLICT`."),
+        409: errorResponse("CannotAddStage", "The job already has 20 stages, or it's closed or expired: `CONFLICT`."),
         500: errorResponses.internalError,
       },
     },
@@ -90,6 +90,7 @@ export const stagePaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotEdit,
         404: jobNotFound,
+        409: jobFinished,
         500: errorResponses.internalError,
       },
     },
@@ -108,6 +109,7 @@ export const stagePaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotEdit,
         404: stageNotFound,
+        409: jobFinished,
         500: errorResponses.internalError,
       },
     },
@@ -123,7 +125,7 @@ export const stagePaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotEdit,
         404: stageNotFound,
-        409: errorResponse("FixedStage", "The stage is one of the four every job has: rename it instead. `CONFLICT`."),
+        409: errorResponse("CannotDeleteStage", "The stage is one of the four every job has (rename it instead), or the job is closed or expired: `CONFLICT`."),
         500: errorResponses.internalError,
       },
     },

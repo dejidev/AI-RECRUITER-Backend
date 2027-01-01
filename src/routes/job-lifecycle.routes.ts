@@ -4,7 +4,7 @@ import * as lifecycle from "../controllers/job-lifecycle.controller.js";
 import { errorResponse, errorResponses, jsonResponse } from "../lib/openapi.js";
 import { requireAccountPermission } from "../middleware/account.js";
 import { requireAuth } from "../middleware/auth.js";
-import { jobBody, jobParams } from "../schemas/jobs.schema.js";
+import { closeJobBody, jobBody, jobParams } from "../schemas/jobs.schema.js";
 import { cannotChangeJob, jobNotFound } from "./jobs.routes.js";
 
 /** Moving a job through its life, under /v1/accounts/:accountId/jobs/:jobId. */
@@ -14,6 +14,9 @@ const editors = [requireAuth, requireAccountPermission("jobs.create")];
 
 jobLifecycleRouter.post("/publish", ...editors, lifecycle.publishJob);
 jobLifecycleRouter.post("/withdraw", ...editors, lifecycle.withdrawJob);
+jobLifecycleRouter.post("/pause", ...editors, lifecycle.pauseJob);
+jobLifecycleRouter.post("/resume", ...editors, lifecycle.resumeJob);
+jobLifecycleRouter.post("/close", ...editors, lifecycle.closeJob);
 
 const signedIn = { security: [{ bearerAuth: [] }] };
 const tags = ["Jobs"];
@@ -55,6 +58,66 @@ export const jobLifecyclePaths: ZodOpenApiPathsObject = {
         403: cannotChangeJob,
         404: jobNotFound,
         409: errorResponse("NotInReview", "The job isn't waiting for review: `CONFLICT`."),
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/jobs/{jobId}/pause": {
+    post: {
+      tags,
+      summary: "Pause a live job",
+      description:
+        "For the owner and admins, and the job's lead. Takes a `published` job off the job board for now. It keeps its deadline, and still expires when the deadline passes. No body.",
+      ...signedIn,
+      requestParams: { path: jobParams },
+      responses: {
+        200: jsonResponse("The job, now `paused`.", jobBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: cannotChangeJob,
+        404: jobNotFound,
+        409: errorResponse("NotLive", "The job isn't `published`: `CONFLICT`."),
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/jobs/{jobId}/resume": {
+    post: {
+      tags,
+      summary: "Resume a paused job",
+      description: "For the owner and admins, and the job's lead. Puts a `paused` job back on the job board. No body.",
+      ...signedIn,
+      requestParams: { path: jobParams },
+      responses: {
+        200: jsonResponse("The job, `published` again.", jobBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: cannotChangeJob,
+        404: jobNotFound,
+        409: errorResponse(
+          "CannotResume",
+          "`CONFLICT`: the job isn't `paused`. `JOB_INCOMPLETE`: its deadline has passed (`details` names `deadline`); choose a new one first.",
+        ),
+        500: errorResponses.internalError,
+      },
+    },
+  },
+  "/v1/accounts/{accountId}/jobs/{jobId}/close": {
+    post: {
+      tags,
+      summary: "Close a job",
+      description:
+        "For the owner and admins, and the job's lead. Closes a `published` or `paused` job for good, saying why: someone was hired (`filled`) or no one will be (`cancelled`). A closed job doesn't change; duplicate it to post it again. Drafts are deleted instead, and jobs waiting for review withdrawn.",
+      ...signedIn,
+      requestParams: { path: jobParams },
+      requestBody: { required: true, content: { "application/json": { schema: closeJobBody } } },
+      responses: {
+        200: jsonResponse("The job, now `closed`, with `closedAt` and `closeReason`.", jobBody),
+        400: errorResponses.validationFailed,
+        401: errorResponses.unauthenticated,
+        403: cannotChangeJob,
+        404: jobNotFound,
+        409: errorResponse("CannotClose", "The job isn't `published` or `paused`: `CONFLICT`."),
         500: errorResponses.internalError,
       },
     },

@@ -267,3 +267,111 @@ test("staff work through the review queue oldest first, approving or sending bac
   );
   assert.equal((await admin("/not-a-job")).status, 400);
 });
+
+test("a live job pauses, resumes and closes; a closed job doesn't change", async () => {
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  await verify(accountId);
+  const token = owner.accessToken;
+  const jobPath = await draft(accountId, token);
+  const act = (action: string, body?: object) => call(api.base, `${jobPath}/${action}`, { method: "POST", token, ...(body && { body }) });
+  const patch = (body: object) => call(api.base, jobPath, { method: "PATCH", token, body });
+
+  assert.equal((await act("pause")).status, 409, "drafts don't pause");
+  const closeDraft = await act("close", { reason: "cancelled" });
+  assert.equal(closeDraft.status, 409);
+  assert.match(closeDraft.body.error.message, /delete it instead/);
+  assert.equal((await publish(jobPath, token)).body.status, "published");
+
+  let res = await act("pause");
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.status, "paused");
+  assert.equal((await act("pause")).status, 409);
+  assert.equal((await act("resume")).body.status, "published");
+  assert.equal((await act("resume")).status, 409, "only paused jobs resume");
+
+  // A live job stays complete and keeps a deadline.
+  res = await patch({ description: "Now too short." });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error.code, "JOB_INCOMPLETE");
+  assert.deepEqual(fieldsOf(res), ["description"]);
+  assert.equal((await call(api.base, jobPath, { token })).body.description, COMPLETE.description, "the edit is undone");
+  res = await patch({ deadline: null });
+  assert.equal(res.status, 400);
+  assert.deepEqual(fieldsOf(res), ["deadline"]);
+  assert.equal((await patch({ title: "Senior backend developer" })).body.status, "published", "other edits are fine");
+
+  // A paused job whose deadline passed needs a new one before it resumes.
+  assert.equal((await act("pause")).body.status, "paused");
+  const jobId = jobPath.split("/").pop()!;
+  await db.job.update({ where: { id: jobId }, data: { deadline: new Date(`${inDays(-1)}T00:00:00Z`) } });
+  res = await act("resume");
+  assert.equal(res.body.error.code, "JOB_INCOMPLETE");
+  assert.deepEqual(fieldsOf(res), ["deadline"]);
+  assert.equal((await patch({ deadline: inDays(14) })).status, 200);
+  assert.equal((await act("resume")).body.status, "published");
+
+  assert.equal((await act("close", { reason: "hired" })).status, 400);
+  res = await act("close", { reason: "filled" });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const closed = jobBody.parse(res.body);
+  assert.equal(closed.status, "closed");
+  assert.equal(closed.closeReason, "filled");
+  assert.ok(closed.closedAt);
+
+  // Finished: nothing about it changes, though who's on its team still can.
+  for (const action of ["close", "pause", "resume", "publish"]) assert.equal((await act(action, { reason: "filled" })).status, 409, action);
+  res = await patch({ title: "Backend developer again" });
+  assert.equal(res.status, 409);
+  assert.match(res.body.error.message, /Duplicate it/);
+  assert.equal((await call(api.base, `${jobPath}/questions`, { method: "PUT", token, body: { questions: [] } })).status, 409);
+  assert.equal((await call(api.base, `${jobPath}/stages`, { token, body: { name: "Reference check", type: "other" } })).status, 409);
+  assert.equal((await call(api.base, `${jobPath}/team`, { method: "PUT", token, body: { memberIds: [] } })).status, 200);
+  assert.equal((await call(api.base, jobPath, { method: "DELETE", token })).status, 409);
+});
+
+test("an edit that asks for money, or moves a live job into domestic work, sends it back to review", async () => {
+  const moderator = await staffUser(api.base, emails, { permissions: ["jobs.moderate"] });
+  const { owner, accountId } = await ownerWithCompany(api.base, emails, accountIds);
+  await verify(accountId);
+  const token = owner.accessToken;
+  const jobPath = await draft(accountId, token);
+  const jobId = jobPath.split("/").pop()!;
+  const patch = (body: object, path = jobPath) => call(api.base, path, { method: "PATCH", token, body });
+  const flagged = async () => (await db.job.findUniqueOrThrow({ where: { id: jobId } })).flaggedPhrases;
+  assert.equal((await publish(jobPath, token)).body.status, "published");
+
+  const withFee = `${COMPLETE.description} Successful candidates pay a training fee.`;
+  let res = await patch({ description: withFee });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.status, "pending_review", "a new match goes to staff");
+  assert.deepEqual(await flagged(), ["training fee"]);
+  assert.ok(res.body.publishedAt, "it went live before");
+
+  // Edits while it waits keep the matches current.
+  res = await patch({ benefits: ["Medical fee paid by us"] });
+  assert.equal(res.body.status, "pending_review");
+  assert.deepEqual(await flagged(), ["training fee", "medical fee"]);
+  assert.equal((await patch({ benefits: [] })).status, 200);
+  assert.deepEqual(await flagged(), ["training fee"]);
+
+  // Staff approve it as it is; edits that match nothing new leave it live.
+  res = await call(api.base, `/v1/admin/jobs/${jobId}/approve`, { method: "POST", token: moderator.accessToken });
+  assert.equal(res.body.status, "published");
+  assert.equal((await patch({ title: "Backend engineer" })).body.status, "published", "what staff approved stays approved");
+
+  // Questions count, paused jobs too.
+  assert.equal((await call(api.base, `${jobPath}/pause`, { method: "POST", token })).body.status, "paused");
+  res = await call(api.base, `${jobPath}/questions`, {
+    method: "PUT",
+    token,
+    body: { questions: [{ prompt: "Will you pay a deposit for your uniform?", type: "yes_no" }] },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal((await call(api.base, jobPath, { token })).body.status, "pending_review");
+
+  // Moving into domestic work.
+  const other = await draft(accountId, token);
+  assert.equal((await publish(other, token)).body.status, "published");
+  res = await patch({ categoryId: "domestic-work" }, other);
+  assert.equal(res.body.status, "pending_review");
+});

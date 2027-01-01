@@ -1,86 +1,34 @@
-import type { JobStatus } from "../generated/prisma/client.js";
+import type { JobCloseReason, JobStatus } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
-import { HttpError, type ErrorDetail } from "../lib/http.js";
-import { scamPhrases } from "../lib/scam-check.js";
+import { HttpError } from "../lib/http.js";
 import type { AccountAccess } from "../middleware/account.js";
-import { dateInLagos } from "../schemas/jobs.schema.js";
-import { dayToDate, findEditableJob, getJob } from "./jobs.service.js";
+import { findEditableJob, getJob } from "./jobs.service.js";
+import {
+  changedMeanwhile,
+  deadlineWhenLive,
+  flaggedIn,
+  incomplete,
+  LIVE_STATUSES,
+  missingToPublish,
+  reviewReasons,
+  statusWords,
+} from "./job-rules.js";
 
 /*
  * A job's life after the draft: publishing (straight to live, or to staff review first),
- * review, pausing, closing and expiry. The status moves only here and in the staff review
- * queue (services/job-review.service.ts).
+ * withdrawing from review, pausing, resuming and closing. The status moves only here, in the
+ * staff review queue (job-review.service.ts), when an edit sends a live job back to review
+ * (job-rules.ts), and when the worker expires jobs.
  */
 
 /** How many jobs an unverified account can have live or waiting for review at once. */
 export const UNVERIFIED_LIVE_LIMIT = 5;
-/** The deadline a job gets when it goes live without one. */
-export const DEFAULT_DEADLINE_DAYS = 30;
-export const MIN_DESCRIPTION_TO_PUBLISH = 100;
-/** Jobs in this category always go to review: domestic workers are the likeliest targets. */
-const ALWAYS_REVIEWED_CATEGORY = "domestic-work";
-const LIVE_OR_IN_REVIEW: JobStatus[] = ["published", "paused", "pending_review"];
+const LIVE_OR_IN_REVIEW: JobStatus[] = [...LIVE_STATUSES, "pending_review"];
 
-type EditableJob = Awaited<ReturnType<typeof findEditableJob>>;
-
-const STATUS_WORDS: Record<JobStatus, string> = {
-  draft: "a draft",
-  pending_review: "waiting for review",
-  published: "live",
-  paused: "paused",
-  closed: "closed",
-  expired: "expired",
-};
-export const statusWords = (status: JobStatus) => STATUS_WORDS[status];
-
-/** What a job still needs before it can be published, one detail per field. */
-function missingToPublish(job: EditableJob): ErrorDetail[] {
-  const missing: ErrorDetail[] = [];
-  const need = (field: string, message = "is required to publish") => missing.push({ field, message });
-  if (!job.description) need("description");
-  else if (job.description.length < MIN_DESCRIPTION_TO_PUBLISH) need("description", `must be at least ${MIN_DESCRIPTION_TO_PUBLISH} characters to publish`);
-  if (!job.categoryId) need("categoryId");
-  if (!job.employmentType) need("employmentType");
-  if (!job.workArrangement) need("workArrangement");
-  if (job.workArrangement !== "remote" && job.locations.length === 0) need("locationIds", "needs at least one location unless the job is remote");
-  if (job.applyMode === "external" && !job.externalUrl) need("externalUrl", "is required for jobs people apply for elsewhere");
-  if (job.deadline && job.deadline.toISOString().slice(0, 10) < dateInLagos()) need("deadline", "has passed: choose a new one");
-  return missing;
-}
-
-/** What the scam check finds in a job's text and its screening questions. */
-export async function flaggedIn(job: Pick<EditableJob, "id" | "title" | "description" | "responsibilities" | "mustHaves" | "niceToHaves" | "benefits">) {
-  const questions = await db.screeningQuestion.findMany({ where: { jobId: job.id }, select: { prompt: true, options: true } });
-  return scamPhrases([
-    job.title,
-    job.description,
-    ...job.responsibilities,
-    ...job.mustHaves,
-    ...job.niceToHaves,
-    ...job.benefits,
-    ...questions.flatMap((q) => [q.prompt, ...q.options]),
-  ]);
-}
-
-export type ReviewReason = "unverified" | "individual" | "domestic" | "flagged";
-
-/** Why staff should look at a job before it goes live; none means it goes live at once. */
-export function reviewReasons(
-  account: { verification: string; kind: string },
-  job: { categoryId: string | null },
-  flagged: string[],
-): ReviewReason[] {
-  const reasons: ReviewReason[] = [];
-  if (account.verification === "unverified") reasons.push("unverified");
-  if (account.kind === "individual") reasons.push("individual");
-  if (job.categoryId === ALWAYS_REVIEWED_CATEGORY) reasons.push("domestic");
-  if (flagged.length > 0) reasons.push("flagged");
-  return reasons;
-}
-
-/** The deadline a job going live gets: its own, or one DEFAULT_DEADLINE_DAYS ahead. */
-export function deadlineWhenLive(deadline: Date | null, now = new Date()) {
-  return deadline ?? dayToDate(dateInLagos(new Date(now.getTime() + DEFAULT_DEADLINE_DAYS * 86_400_000)));
+/** Moves a job on, if it's still where the caller found it. */
+async function move(jobId: string, from: JobStatus[], data: Parameters<typeof db.job.updateMany>[0]["data"]) {
+  const { count } = await db.job.updateMany({ where: { id: jobId, status: { in: from } }, data });
+  if (count === 0) throw changedMeanwhile();
 }
 
 /**
@@ -89,12 +37,11 @@ export function deadlineWhenLive(deadline: Date | null, now = new Date()) {
  */
 export async function publishJob(access: AccountAccess, jobId: string) {
   const job = await findEditableJob(access, jobId);
-  const notDraft = (status: JobStatus) => new HttpError(409, `Only drafts can be published: this job is ${statusWords(status)}`);
-  if (job.status !== "draft") throw notDraft(job.status);
+  if (job.status !== "draft") throw new HttpError(409, `Only drafts can be published: this job is ${statusWords(job.status)}`);
   const missing = missingToPublish(job);
-  if (missing.length > 0) throw new HttpError(409, "Finish the job before publishing it", { code: "JOB_INCOMPLETE", details: missing });
+  if (missing.length > 0) throw incomplete("Finish the job before publishing it", missing);
 
-  const flagged = await flaggedIn(job);
+  const flagged = await flaggedIn(db, job);
   const review = reviewReasons(access.account, job, flagged).length > 0;
   const now = new Date();
   await db.$transaction(async (tx) => {
@@ -115,7 +62,7 @@ export async function publishJob(access: AccountAccess, jobId: string) {
         ? { status: "pending_review", submittedAt: now, reviewNote: null, flaggedPhrases: flagged }
         : { status: "published", publishedAt: job.publishedAt ?? now, deadline: deadlineWhenLive(job.deadline, now), reviewNote: null, flaggedPhrases: flagged },
     });
-    if (count === 0) throw new HttpError(409, "The job changed meanwhile: reload it and try again");
+    if (count === 0) throw changedMeanwhile();
   });
   return getJob(access, jobId);
 }
@@ -123,9 +70,40 @@ export async function publishJob(access: AccountAccess, jobId: string) {
 /** Takes a job out of the review queue, back to draft, so the poster can change it. */
 export async function withdrawJob(access: AccountAccess, jobId: string) {
   const job = await findEditableJob(access, jobId);
-  const notWaiting = (status: JobStatus) => new HttpError(409, `Only jobs waiting for review can be withdrawn: this job is ${statusWords(status)}`);
-  if (job.status !== "pending_review") throw notWaiting(job.status);
-  const { count } = await db.job.updateMany({ where: { id: job.id, status: "pending_review" }, data: { status: "draft", submittedAt: null } });
-  if (count === 0) throw new HttpError(409, "The job changed meanwhile: reload it and try again");
+  if (job.status !== "pending_review") throw new HttpError(409, `Only jobs waiting for review can be withdrawn: this job is ${statusWords(job.status)}`);
+  await move(job.id, ["pending_review"], { status: "draft", submittedAt: null });
+  return getJob(access, jobId);
+}
+
+/** Takes a live job off the job board for now. It keeps its deadline, and can still expire. */
+export async function pauseJob(access: AccountAccess, jobId: string) {
+  const job = await findEditableJob(access, jobId);
+  if (job.status !== "published") throw new HttpError(409, `Only live jobs can be paused: this job is ${statusWords(job.status)}`);
+  await move(job.id, ["published"], { status: "paused" });
+  return getJob(access, jobId);
+}
+
+/** Puts a paused job back on the job board. */
+export async function resumeJob(access: AccountAccess, jobId: string) {
+  const job = await findEditableJob(access, jobId);
+  if (job.status !== "paused") throw new HttpError(409, `Only paused jobs can be resumed: this job is ${statusWords(job.status)}`);
+  const missing = missingToPublish(job);
+  if (missing.length > 0) throw incomplete("Fix the job before resuming it", missing);
+  await move(job.id, ["paused"], { status: "published" });
+  return getJob(access, jobId);
+}
+
+const INSTEAD_OF_CLOSING: Partial<Record<JobStatus, string>> = {
+  draft: ": delete it instead",
+  pending_review: ": withdraw it from review instead",
+};
+
+/** Closes a live or paused job for good: it was filled, or it won't be. */
+export async function closeJob(access: AccountAccess, jobId: string, reason: JobCloseReason) {
+  const job = await findEditableJob(access, jobId);
+  if (!LIVE_STATUSES.includes(job.status)) {
+    throw new HttpError(409, `Only live and paused jobs can be closed: this job is ${statusWords(job.status)}${INSTEAD_OF_CLOSING[job.status] ?? ""}`);
+  }
+  await move(job.id, LIVE_STATUSES, { status: "closed", closedAt: new Date(), closeReason: reason });
   return getJob(access, jobId);
 }

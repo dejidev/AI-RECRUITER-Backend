@@ -1552,7 +1552,7 @@ Every field. The owner and admins see every job; others see the jobs they lead a
 
 **Edit a job** · needs `Authorization: Bearer <access token>`
 
-For the owner and admins, and the lead hiring manager who leads it. Only the fields sent change. The owner and admins can hand the job to a lead hiring manager or to themselves (`leadId`); after that, the old lead no longer sees it.
+For the owner and admins, and the lead hiring manager who leads it. Only the fields sent change. The owner and admins can hand the job to a lead hiring manager or to themselves (`leadId`); after that, the old lead no longer sees it. Closed and expired jobs don't change. A job that isn't a draft must stay complete (as for publishing), and a live one keeps a deadline. The scam check reads the changed job: if it matches something new, or the job moves into domestic work, a live job goes back to `pending_review` until staff approve it again.
 
 **Path parameters**
 
@@ -1572,6 +1572,7 @@ For the owner and admins, and the lead hiring manager who leads it. Only the fie
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: Only the owner, admins and a job's lead edit it: the caller is a team member, a lead hiring manager who's only on the job's team, or a lead hiring manager handing the job to another lead. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: `CONFLICT`: the job is closed or expired. `JOB_INCOMPLETE`: the job isn't a draft, and after the change it would lack something a published job needs; `details` lists each field, as for publishing.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `DELETE /v1/accounts/{accountId}/jobs/{jobId}`
@@ -1643,6 +1644,79 @@ For the owner and admins, and the job's lead. A job waiting for review goes back
 - `409`: The job isn't waiting for review: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/pause`
+
+**Pause a live job** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the job's lead. Takes a `published` job off the job board for now. It keeps its deadline, and still expires when the deadline passes. No body.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job, now `paused`. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: The job isn't `published`: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/resume`
+
+**Resume a paused job** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the job's lead. Puts a `paused` job back on the job board. No body.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job, `published` again. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: `CONFLICT`: the job isn't `paused`. `JOB_INCOMPLETE`: its deadline has passed (`details` names `deadline`); choose a new one first.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
+### `POST /v1/accounts/{accountId}/jobs/{jobId}/close`
+
+**Close a job** · needs `Authorization: Bearer <access token>`
+
+For the owner and admins, and the job's lead. Closes a `published` or `paused` job for good, saying why: someone was hired (`filled`) or no one will be (`cancelled`). A closed job doesn't change; duplicate it to post it again. Drafts are deleted instead, and jobs waiting for review withdrawn.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `accountId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Body** (`application/json`)
+
+[CloseJob](#schema-closejob)
+
+**Responses**
+
+- `200`: The job, now `closed`, with `closedAt` and `closeReason`. Returns [Job](#schema-job).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
+- `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
+- `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: The job isn't `published` or `paused`: `CONFLICT`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ### `GET /v1/accounts/{accountId}/jobs/{jobId}/stages`
 
 **A job's stages** · needs `Authorization: Bearer <access token>`
@@ -1689,7 +1763,7 @@ For the owner and admins, and the lead hiring manager who leads the job. A job h
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
-- `409`: The job already has 20 stages: `CONFLICT`.
+- `409`: The job already has 20 stages, or it's closed or expired: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `PUT /v1/accounts/{accountId}/jobs/{jobId}/stages/order`
@@ -1716,6 +1790,7 @@ For the owner and admins, and the lead hiring manager who leads the job. Send ev
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: The job is closed or expired, and those don't change: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `PATCH /v1/accounts/{accountId}/jobs/{jobId}/stages/{stageId}`
@@ -1743,6 +1818,7 @@ For the owner and admins, and the lead hiring manager who leads the job. Answers
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.
+- `409`: The job is closed or expired, and those don't change: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `DELETE /v1/accounts/{accountId}/jobs/{jobId}/stages/{stageId}`
@@ -1766,7 +1842,7 @@ For the owner and admins, and the lead hiring manager who leads the job. Any sta
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account, job or stage, the stage belongs to another job, or the caller can't see the job: `NOT_FOUND`.
-- `409`: The stage is one of the four every job has: rename it instead. `CONFLICT`.
+- `409`: The stage is one of the four every job has (rename it instead), or the job is closed or expired: `CONFLICT`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `GET /v1/accounts/{accountId}/jobs/{jobId}/questions`
@@ -1815,6 +1891,7 @@ For the owner and admins, and the lead hiring manager who leads the job. Replace
 - `401`: No access token, or it is invalid or expired, or its session has ended: `UNAUTHENTICATED`. Get a new access token from `POST /v1/auth/refresh`, or sign in again.
 - `403`: Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.
 - `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
+- `409`: `CONFLICT`: the job is closed or expired. `JOB_INCOMPLETE`: the job isn't a draft and its deadline has passed; choose a new one first.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
 ### `GET /v1/accounts/{accountId}/jobs/{jobId}/team`
@@ -2267,6 +2344,14 @@ A job as staff see it: the poster's view (`canEdit` is always `false`), and more
 | --- | --- | --- | --- |
 | `id` | string | yes | Its state's id, a hyphen and a slug, such as `NG-LA-ikeja`. |
 | `name` | string | yes |  |
+
+<a id="schema-closejob"></a>
+
+### CloseJob
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `reason` | `"filled"` \| `"cancelled"` | yes | `filled`: someone was hired. `cancelled`: no one will be. |
 
 <a id="schema-createagencyclient"></a>
 

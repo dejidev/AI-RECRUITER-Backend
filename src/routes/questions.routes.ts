@@ -51,6 +51,10 @@ export const questionPaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotChangeJob,
         404: jobNotFound,
+        409: errorResponse(
+          "CannotChangeQuestions",
+          "`CONFLICT`: the job is closed or expired. `JOB_INCOMPLETE`: the job isn't a draft and its deadline has passed; choose a new one first.",
+        ),
         500: errorResponses.internalError,
       },
     },

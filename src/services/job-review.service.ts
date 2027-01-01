@@ -3,7 +3,7 @@ import { HttpError } from "../lib/http.js";
 import { dateInLagos } from "../schemas/jobs.schema.js";
 import type { Actor } from "./admin-users.service.js";
 import { auditData } from "./audit.service.js";
-import { deadlineWhenLive, reviewReasons, statusWords } from "./job-lifecycle.service.js";
+import { changedMeanwhile, deadlineWhenLive, reviewReasons, statusWords } from "./job-rules.js";
 import { jobInclude, jobView, type JobRow } from "./jobs.service.js";
 import { questionView } from "./questions.service.js";
 
@@ -78,8 +78,6 @@ async function waitingJob(jobId: string, doing: string) {
   if (job.status !== "pending_review") throw new HttpError(409, `Only jobs waiting for review can be ${doing}: this job is ${statusWords(job.status)}`);
   return job;
 }
-
-const changedMeanwhile = () => new HttpError(409, "The job changed meanwhile: reload it");
 
 /** Puts a job waiting for review live. */
 export async function approveJob(actor: Actor, jobId: string) {

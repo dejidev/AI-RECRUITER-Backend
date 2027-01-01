@@ -1,10 +1,11 @@
-import { Prisma, type HiringAccount, type JobStage } from "../generated/prisma/client.js";
+import { Prisma, type HiringAccount, type JobStage, type JobStatus } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { fieldError, HttpError } from "../lib/http.js";
 import { FINAL_STAGE_TYPES, MAX_STAGES } from "../lib/pipeline.js";
 import type { AccountAccess } from "../middleware/account.js";
 import { ONLY_INTERVIEWS, type AddStageInput, type UpdateStageInput } from "../schemas/stages.schema.js";
-import { findEditableJob, findJob } from "./jobs.service.js";
+import { FINAL_STATUSES, finishedJob } from "./job-rules.js";
+import { findChangeableJob, findJob } from "./jobs.service.js";
 import { templateStages } from "./pipeline-template.service.js";
 
 /*
@@ -45,11 +46,12 @@ const nameTaken = () => fieldError("name", "is used by another stage");
  * until the change is saved, so changes to one job's stages happen one at a time.
  */
 async function changeStages(access: AccountAccess, jobId: string, change: (tx: Tx, stages: JobStage[], jobId: string) => Promise<void>) {
-  const job = await findEditableJob(access, jobId);
+  const job = await findChangeableJob(access, jobId);
   try {
     return await db.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Job" WHERE "id" = ${job.id}::uuid FOR UPDATE`;
-      if (locked.length === 0) throw new HttpError(404, "Job not found");
+      const [locked] = await tx.$queryRaw<{ status: JobStatus }[]>`SELECT "status" FROM "Job" WHERE "id" = ${job.id}::uuid FOR UPDATE`;
+      if (!locked) throw new HttpError(404, "Job not found");
+      if (FINAL_STATUSES.includes(locked.status)) throw finishedJob(locked.status);
       await change(tx, await stagesIn(tx, job.id), job.id);
       return { data: (await stagesIn(tx, job.id)).map(stageView) };
     });

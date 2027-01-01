@@ -38,6 +38,8 @@ export const cannotChangeJob = errorResponse(
   "CannotChangeJob",
   "Only the owner, admins and a job's lead change it: the caller is a team member or a lead hiring manager who's only on the job's team. `FORBIDDEN`. `ACCOUNT_DISABLED` for a suspended account.",
 );
+/** For changes to a job's stages: closed and expired jobs don't change. */
+export const jobFinished = errorResponse("JobFinished", "The job is closed or expired, and those don't change: `CONFLICT`.");
 export const jobNotFound = errorResponse(
   "JobNotFound",
   "No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.",
@@ -100,7 +102,7 @@ export const jobPaths: ZodOpenApiPathsObject = {
       tags,
       summary: "Edit a job",
       description:
-        "For the owner and admins, and the lead hiring manager who leads it. Only the fields sent change. The owner and admins can hand the job to a lead hiring manager or to themselves (`leadId`); after that, the old lead no longer sees it.",
+        "For the owner and admins, and the lead hiring manager who leads it. Only the fields sent change. The owner and admins can hand the job to a lead hiring manager or to themselves (`leadId`); after that, the old lead no longer sees it. Closed and expired jobs don't change. A job that isn't a draft must stay complete (as for publishing), and a live one keeps a deadline. The scam check reads the changed job: if it matches something new, or the job moves into domestic work, a live job goes back to `pending_review` until staff approve it again.",
       ...signedIn,
       requestParams: { path: jobParams },
       requestBody: { required: true, content: { "application/json": { schema: updateJobBody } } },
@@ -110,6 +112,10 @@ export const jobPaths: ZodOpenApiPathsObject = {
         401: errorResponses.unauthenticated,
         403: cannotEdit,
         404: jobNotFound,
+        409: errorResponse(
+          "CannotEditJob",
+          "`CONFLICT`: the job is closed or expired. `JOB_INCOMPLETE`: the job isn't a draft, and after the change it would lack something a published job needs; `details` lists each field, as for publishing.",
+        ),
         500: errorResponses.internalError,
       },
     },
