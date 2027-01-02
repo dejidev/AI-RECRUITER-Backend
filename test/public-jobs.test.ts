@@ -169,6 +169,46 @@ test("every hiring account gets an address from its name, kept when it's renamed
   const symbols = await employer("!!!");
   assert.match(symbols.slug, /^employer(-\d+)?$/);
 
+  // Two accounts with one name, the second made while the first's transaction is still open:
+  // it waits for the first, then takes the next number, instead of failing on the unique index.
+  const twin = { data: { kind: "company" as const, name: `Twin Ltd ${tag}` }, select: { id: true, slug: true } };
+  let started!: (pid: number) => void;
+  let release!: () => void;
+  const firstStarted = new Promise<number>((resolve) => (started = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const firstTwin = db.$transaction(
+    async (tx) => {
+      const made = await tx.hiringAccount.create(twin);
+      const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      started(pid);
+      await released;
+      return made;
+    },
+    { timeout: 120_000 },
+  );
+  firstTwin.catch(() => {}); // settled below
+  const pid = await firstStarted;
+  const secondTwin = db.hiringAccount.create(twin);
+  secondTwin.catch(() => {});
+  try {
+    // The first commits only once the database shows the second waiting for it.
+    for (let waited = 0; ; waited += 250) {
+      const [{ blocked }] = await db.$queryRaw<[{ blocked: number }]>`
+        SELECT count(*)::int AS blocked FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+      if (blocked > 0) break;
+      assert.ok(waited < 60_000, "the second account never reached the database");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  } finally {
+    release();
+  }
+  const twins = await Promise.allSettled([firstTwin, secondTwin]);
+  for (const result of twins) if (result.status === "fulfilled") accountIds.push(result.value.id);
+  assert.deepEqual(
+    twins.map((result) => (result.status === "fulfilled" ? result.value.slug : `failed: ${String(result.reason).slice(0, 80)}`)),
+    [`twin-ltd-${tag}`, `twin-ltd-${tag}-2`],
+  );
+
   await db.hiringAccount.update({ where: { id: first.accountId }, data: { name: "Renamed Foods" } });
   assert.equal((await db.hiringAccount.findUniqueOrThrow({ where: { id: first.accountId } })).slug, first.slug, "links keep working");
   await assert.rejects(db.hiringAccount.update({ where: { id: second.accountId }, data: { slug: "Not A Slug" } }), "the database keeps the format");
