@@ -14,6 +14,7 @@ Every endpoint, grouped as in the live docs at `/v1/docs/`. Errors all have the 
 - [Join requests](#join-requests)
 - [Agency clients](#agency-clients)
 - [Jobs](#jobs)
+- [Job board](#job-board)
 - [Lists](#lists)
 - [Admin](#admin)
 - [Schemas](#schemas)
@@ -1964,6 +1965,31 @@ For the owner and admins, and the lead hiring manager who leads the job. Replace
 - `404`: No such hiring account or job, or the caller can't see it (they don't lead it and aren't on its team, or they aren't in the account): `NOT_FOUND`. The same answer either way.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+## Job board
+
+Open jobs and employers' pages, for everyone: no sign-in.
+
+### `GET /v1/jobs/{jobId}`
+
+**A job's public page** · public
+
+Public: no sign-in. An open job as applicants see it: `published`, or `paused` (shown without the apply button: `acceptingApplications` is `false`). Pay shows only when the employer shows it, and screening questions without their accepted answers. The answer has `Cache-Control: public, max-age=60`.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `jobId` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+
+**Responses**
+
+- `200`: The job. Returns [PublicJob](#schema-publicjob).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `404`: No such job, or it isn't open to the public (a draft, or waiting for review), or its employer can't post: `NOT_FOUND`.
+- `410`: The job has closed or expired: `GONE`. Say so, and offer similar jobs.
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.
@@ -2817,6 +2843,81 @@ What a list of jobs shows. `GET` one job for every field.
 | --- | --- | --- | --- |
 | `stages` | [PipelineStage](#schema-pipelinestage)[] | yes |  |
 | `isDefault` | boolean | yes | `true` while the account uses AI Recruiter's default stages. |
+
+<a id="schema-publicemployer"></a>
+
+### PublicEmployer
+
+Who's hiring.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string | yes | For an individual, their first name only. |
+| `kind` | `"company"` \| `"agency"` \| `"individual"` | yes |  |
+| `verified` | boolean | yes | Whether the account proved it's who it says: show a badge. |
+| `logoUrl` | string \| null | yes | `null` without a logo, and always for individuals. |
+
+<a id="schema-publicjob"></a>
+
+### PublicJob
+
+An open job, as the job board shows it.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `title` | string | yes |  |
+| `category` | object \| null | yes |  |
+| `category.id` | string | yes |  |
+| `category.name` | string | yes |  |
+| `employmentType` | `"full_time"` \| `"part_time"` \| `"contract"` \| `"internship"` \| `"temporary"` \| null | yes |  |
+| `workArrangement` | `"on_site"` \| `"remote"` \| `"hybrid"` \| null | yes |  |
+| `locations` | object[] | yes | By state, then city. |
+| `locations[].id` | string | yes |  |
+| `locations[].name` | string | yes |  |
+| `locations[].state` | object \| null | yes | For a city, its state; `null` when the location is a state. |
+| `locations[].state.id` | string | yes |  |
+| `locations[].state.name` | string | yes |  |
+| `remoteCountries` | string[] | yes |  |
+| `remoteTimeZones` | string[] | yes |  |
+| `seniority` | `"intern"` \| `"entry"` \| `"mid"` \| `"senior"` \| `"lead"` \| `"manager"` \| `"director"` \| `"executive"` \| null | yes |  |
+| `minYearsExperience` | integer \| null | yes |  |
+| `description` | string \| null | yes |  |
+| `responsibilities` | string[] | yes |  |
+| `mustHaves` | string[] | yes |  |
+| `niceToHaves` | string[] | yes |  |
+| `skills` | string[] | yes |  |
+| `educationLevel` | `"none"` \| `"secondary"` \| `"vocational"` \| `"diploma"` \| `"bachelors"` \| `"masters"` \| `"doctorate"` \| null | yes |  |
+| `certifications` | string[] | yes |  |
+| `languages` | string[] | yes |  |
+| `benefits` | string[] | yes |  |
+| `deadline` | string (date) \| null | yes |  |
+| `openings` | integer | yes |  |
+| `coverLetter` | `"not_asked"` \| `"optional"` \| `"required"` | yes |  |
+| `profileInsteadOfCv` | boolean | yes |  |
+| `visaSponsorship` | boolean | yes |  |
+| `relocationSupport` | boolean | yes |  |
+| `applyMode` | `"on_platform"` \| `"external"` \| `"private"` | yes |  |
+| `externalUrl` | string \| null | yes |  |
+| `updatedAt` | string (date-time) | yes |  |
+| `status` | `"published"` \| `"paused"` | yes |  |
+| `acceptingApplications` | boolean | yes | `false` while the job is paused: show the job, without the apply button. |
+| `employer` | [PublicEmployer](#schema-publicemployer) | yes |  |
+| `client` | object \| null | yes | For an agency's job, the company it's for: `name` is `null` when `confidential` (show "Confidential client"). |
+| `client.name` | string \| null | yes |  |
+| `client.confidential` | boolean | yes |  |
+| `pay` | object \| null | yes | In whole units of the currency. `null` when the employer keeps the pay private or didn't give it. |
+| `pay.min` | integer \| null | yes |  |
+| `pay.max` | integer \| null | yes |  |
+| `pay.currency` | string | yes |  |
+| `pay.period` | `"hour"` \| `"day"` \| `"week"` \| `"month"` \| `"year"` \| null | yes |  |
+| `questions` | object[] | yes | The screening questions applicants answer, in order. Which answers are accepted stays with the employer. |
+| `questions[].id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `questions[].prompt` | string | yes |  |
+| `questions[].type` | `"yes_no"` \| `"single_choice"` \| `"multiple_choice"` \| `"short_text"` | yes |  |
+| `questions[].required` | boolean | yes |  |
+| `questions[].options` | string[] | yes | For choice questions, in order. |
+| `publishedAt` | string (date-time) | yes | When it went live: "Posted 3 days ago". |
 
 <a id="schema-recoverycodes"></a>
 

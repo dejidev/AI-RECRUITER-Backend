@@ -28,7 +28,7 @@ Decisions for this milestone:
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| 1. The public job page: what's shown and hidden, paused, closed and expired jobs, limits and caching | Planned | |
+| 1. The public job page: what's shown and hidden, paused, closed and expired jobs, limits and caching | Done | `GET /v1/jobs/{jobId}` (`services/public-jobs.service.ts`), under a new "Job board" tag in the docs. The public view lists its fields one by one, so a new column never goes public by accident, and the response schema is strict. Pay shows as one `pay` object, or `null` when hidden; questions without their accepted answers; the employer as name, kind, `verified` and logo; an agency's client by name unless confidential. Answers carry `Cache-Control: public, max-age=60`. One limit for all the public pages (`publicReads`: 600 a minute per IP address). Tests: `test/public-jobs.test.ts`. |
 | 2. Employer pages: slugs for hiring accounts, and each account's public page with its open jobs | Planned | |
 | 3. Search: the full-text column and index, keywords, filters, order and pages | Planned | |
 | 4. Reporting a job | Planned | |
@@ -36,6 +36,7 @@ Decisions for this milestone:
 
 ## Notes for later
 
+- **The frontend's server shares one IP address.** If the frontend renders job pages on its own server, as the roadmap suggests, every visitor's request reaches the API from that server, and the public limit (600 a minute per address, `publicReads` in `middleware/rate-limit.ts`) would apply to all of them together. Before launch, give the frontend a key that skips it, or have it cache pages.
 - **A sitemap for search engines:** the job board's pages should be listed in a sitemap. The frontend can build one from the search endpoint for now; a lighter feed of open job and employer addresses, with when each last changed, is worth adding when there are thousands of jobs.
 - **Reports don't act on their own yet.** Milestone 37 gives staff the reports. Consider sending a live job back to review after several reports from different people, counted from when it last went live.
 - **Slugs don't follow renames.** A renamed account keeps its old address, which could mislead once a name changes a lot. Staff tools (milestone 36) should let staff change a slug, and old slugs could redirect.

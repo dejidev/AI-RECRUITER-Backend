@@ -44,7 +44,7 @@ type SummaryRow = Prisma.JobGetPayload<{ select: typeof summarySelect }>;
 const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
 /** By state, then city: a state comes before its cities. */
-function locationsView(rows: JobRow["locations"]) {
+export function locationsView(rows: JobRow["locations"]) {
   return rows
     .map(({ location }) => ({ id: location.id, name: location.name, state: location.parent }))
     .sort(
