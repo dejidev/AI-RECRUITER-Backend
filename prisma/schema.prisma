@@ -336,6 +336,10 @@ model HiringAccount {
   kind             HiringAccountKind
   /// The company's or agency's name, or an individual's display name.
   name             String
+  /// Its address on the job board, such as "paystack" in /employers/paystack. The database
+  /// makes it from the name when the account is created (a number added if taken; an
+  /// individual's first name and a random part), and keeps it when the account is renamed.
+  slug             String                    @unique @default(dbgenerated("''::text"))
   /// Companies and agencies only, like the four fields after it.
   website          String?
   /// The website's host, lowercased and without "www.", for lookup and domain verification.

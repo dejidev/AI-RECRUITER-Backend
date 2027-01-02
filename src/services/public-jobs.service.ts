@@ -1,6 +1,7 @@
 import type { HiringAccount, JobStatus } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
+import { EMPLOYER_PAGE_JOBS } from "../schemas/public-jobs.schema.js";
 import { logoUrl } from "./accounts.service.js";
 import { jobInclude, locationsView, type JobRow } from "./jobs.service.js";
 
@@ -13,11 +14,11 @@ import { jobInclude, locationsView, type JobRow } from "./jobs.service.js";
 /** Jobs whose page opens. Paused ones show, without the apply button. */
 const OPEN: JobStatus[] = ["published", "paused"];
 
-type Employer = Pick<HiringAccount, "id" | "name" | "kind" | "verification" | "logoId">;
+type Employer = Pick<HiringAccount, "id" | "slug" | "name" | "kind" | "verification" | "logoId">;
 
 export const publicInclude = {
   ...jobInclude,
-  account: { select: { id: true, name: true, kind: true, verification: true, logoId: true, status: true } },
+  account: { select: { id: true, slug: true, name: true, kind: true, verification: true, logoId: true, status: true } },
   questions: { orderBy: { position: "asc" as const }, select: { id: true, prompt: true, type: true, required: true, options: true } },
 };
 
@@ -30,6 +31,7 @@ type PublicJobRow = JobRow & {
 export function employerView(account: Employer) {
   const individual = account.kind === "individual";
   return {
+    slug: account.slug,
     name: individual ? account.name.trim().split(/\s+/)[0]! : account.name,
     kind: account.kind,
     verified: account.verification !== "unverified",
@@ -43,7 +45,7 @@ function clientView(client: JobRow["client"]) {
   return client.confidential ? { name: null, confidential: true } : { name: client.name, confidential: false };
 }
 
-function payView(job: JobRow) {
+function payView(job: Pick<JobRow, "showPay" | "payMin" | "payMax" | "currency" | "payPeriod">) {
   if (!job.showPay || (job.payMin === null && job.payMax === null)) return null;
   return { min: job.payMin, max: job.payMax, currency: job.currency, period: job.payPeriod };
 }
@@ -102,4 +104,57 @@ export async function getPublicJob(jobId: string) {
   if (job.status === "expired") throw new HttpError(410, "This job has expired: its deadline has passed");
   if (!OPEN.includes(job.status)) throw notFound();
   return publicJobView(job);
+}
+
+/** What a list of jobs needs: the job board's search and employers' pages. */
+export const summaryInclude = {
+  client: jobInclude.client,
+  category: jobInclude.category,
+  locations: jobInclude.locations,
+  account: publicInclude.account,
+};
+
+type SummaryRow = Pick<
+  JobRow,
+  "id" | "title" | "client" | "category" | "employmentType" | "workArrangement" | "locations" | "seniority" | "showPay" | "payMin" | "payMax" | "currency" | "payPeriod" | "deadline" | "publishedAt"
+> & { account: Employer };
+
+export function publicJobSummaryView(job: SummaryRow) {
+  return {
+    id: job.id,
+    title: job.title,
+    employer: employerView(job.account),
+    client: clientView(job.client),
+    category: job.category,
+    employmentType: job.employmentType,
+    workArrangement: job.workArrangement,
+    locations: locationsView(job.locations),
+    seniority: job.seniority,
+    pay: payView(job),
+    deadline: job.deadline?.toISOString().slice(0, 10) ?? null,
+    publishedAt: job.publishedAt!.toISOString(),
+  };
+}
+
+/** An employer's public page, with its newest live jobs. Accounts that can't post have none. */
+export async function getEmployerPage(slug: string) {
+  const account = await db.hiringAccount.findUnique({ where: { slug } });
+  if (!account || account.status !== "active") throw new HttpError(404, "There is no employer at this address");
+  const live = { accountId: account.id, status: "published" as const };
+  const [jobs, openJobs] = await Promise.all([
+    db.job.findMany({ where: live, orderBy: [{ publishedAt: "desc" }, { id: "desc" }], take: EMPLOYER_PAGE_JOBS, include: summaryInclude }),
+    db.job.count({ where: live }),
+  ]);
+  const individual = account.kind === "individual";
+  return {
+    ...employerView(account),
+    // An individual shows their first name and area only.
+    website: individual ? null : account.website,
+    industry: individual ? null : account.industry,
+    size: individual ? null : (account.size as "1-10" | "11-50" | "51-200" | "201-500" | "501-1000" | "1001+" | null),
+    location: account.location,
+    about: individual ? null : account.about,
+    openJobs,
+    jobs: jobs.map(publicJobSummaryView),
+  };
 }

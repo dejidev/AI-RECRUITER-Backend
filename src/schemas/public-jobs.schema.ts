@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACCOUNT_KINDS } from "./accounts.schema.js";
+import { ACCOUNT_KINDS, COMPANY_SIZES } from "./accounts.schema.js";
 import { id } from "./common.schema.js";
 import { jobBody, PAY_PERIODS } from "./jobs.schema.js";
 import { QUESTION_TYPES } from "./questions.schema.js";
@@ -13,6 +13,7 @@ export const publicJobParams = z.object({ jobId: id });
 
 export const publicEmployerBody = z
   .strictObject({
+    slug: z.string().meta({ description: "For the link to the employer's page: `/employers/{slug}`." }),
     name: z.string().meta({ description: "For an individual, their first name only." }),
     kind: z.enum(ACCOUNT_KINDS),
     verified: z.boolean().meta({ description: "Whether the account proved it's who it says: show a badge." }),
@@ -82,3 +83,44 @@ export const publicJobBody = jobBody
     publishedAt: z.iso.datetime().meta({ description: "When it went live: \"Posted 3 days ago\"." }),
   })
   .meta({ id: "PublicJob", description: "An open job, as the job board shows it." });
+
+export const publicJobSummaryBody = publicJobBody
+  .pick({
+    id: true,
+    title: true,
+    employer: true,
+    client: true,
+    category: true,
+    employmentType: true,
+    workArrangement: true,
+    locations: true,
+    seniority: true,
+    pay: true,
+    deadline: true,
+    publishedAt: true,
+  })
+  .meta({ id: "PublicJobSummary", description: "An open job in a list. `GET /v1/jobs/{jobId}` for the whole job." });
+
+export const employerParams = z.object({
+  slug: z
+    .string()
+    .max(60)
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be an employer's address, such as paystack")
+    .meta({ description: "From the employer's `slug`." }),
+});
+
+export const EMPLOYER_PAGE_JOBS = 20;
+
+export const employerPageBody = publicEmployerBody
+  .extend({
+    website: z.string().nullable(),
+    industry: z.string().nullable(),
+    size: z.enum(COMPANY_SIZES).nullable(),
+    location: z.string().nullable().meta({ description: "Where it is, as the employer wrote it. For an individual, their area." }),
+    about: z.string().nullable(),
+    openJobs: z.int().meta({ description: "How many jobs it has live." }),
+    jobs: z.array(publicJobSummaryBody).meta({
+      description: `Its newest live jobs, up to ${EMPLOYER_PAGE_JOBS}. Search with \`employer={slug}\` for the rest (milestone 20, task 3).`,
+    }),
+  })
+  .meta({ id: "EmployerPage", description: "An employer's public page. Individuals show only their first name, their area and their jobs." });

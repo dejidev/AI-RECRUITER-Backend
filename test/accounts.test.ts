@@ -39,12 +39,14 @@ test("each kind can be created, and the creator becomes its owner", async () => 
   });
   assert.equal(company.status, 201);
   assert.ok(accountBody.safeParse(company.body).success, JSON.stringify(company.body));
+  assert.match(company.body.slug, /^acme-foods(-\d+)?$/, "its address on the job board, from the name");
   assert.deepEqual(
-    { ...company.body, id: undefined, createdAt: undefined },
+    { ...company.body, id: undefined, slug: undefined, createdAt: undefined },
     {
       id: undefined,
       kind: "company",
       name: "Acme Foods",
+      slug: undefined,
       website: "https://www.acme-foods.com.ng/about",
       domain: "acme-foods.com.ng",
       industry: "Food and drink",

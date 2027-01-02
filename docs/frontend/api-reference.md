@@ -1990,6 +1990,26 @@ Public: no sign-in. An open job as applicants see it: `published`, or `paused` (
 - `429`: Too many requests. Try again later: `RATE_LIMITED`.
 - `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
 
+### `GET /v1/employers/{slug}`
+
+**An employer's public page** · public
+
+Public: no sign-in. A hiring account's public profile and its newest live jobs, from the `slug` on its jobs. Individuals show only their first name, their area and their jobs. The answer has `Cache-Control: public, max-age=60`.
+
+**Path parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `slug` | string | yes | From the employer's `slug`. up to 60 characters |
+
+**Responses**
+
+- `200`: The employer's page. Returns [EmployerPage](#schema-employerpage).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `404`: No employer at this address, or it can't post jobs (suspended, blocked or closed): `NOT_FOUND`.
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ## Lists
 
 Categories, locations and skill names for job forms and search filters.
@@ -2490,6 +2510,27 @@ One of, option 2:
 | `email` | string | yes | Where the code went. |
 | `expiresAt` | string (date-time) | yes | When the code stops working: 30 minutes after it was sent. |
 
+<a id="schema-employerpage"></a>
+
+### EmployerPage
+
+An employer's public page. Individuals show only their first name, their area and their jobs.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `slug` | string | yes | For the link to the employer's page: `/employers/{slug}`. |
+| `name` | string | yes | For an individual, their first name only. |
+| `kind` | `"company"` \| `"agency"` \| `"individual"` | yes |  |
+| `verified` | boolean | yes | Whether the account proved it's who it says: show a badge. |
+| `logoUrl` | string \| null | yes | `null` without a logo, and always for individuals. |
+| `website` | string \| null | yes |  |
+| `industry` | string \| null | yes |  |
+| `size` | `"1-10"` \| `"11-50"` \| `"51-200"` \| `"201-500"` \| `"501-1000"` \| `"1001+"` \| null | yes |  |
+| `location` | string \| null | yes | Where it is, as the employer wrote it. For an individual, their area. |
+| `about` | string \| null | yes |  |
+| `openJobs` | integer | yes | How many jobs it has live. |
+| `jobs` | [PublicJobSummary](#schema-publicjobsummary)[] | yes | Its newest live jobs, up to 20. Search with `employer={slug}` for the rest (milestone 20, task 3). |
+
 <a id="schema-error"></a>
 
 ### Error
@@ -2513,6 +2554,7 @@ One of, option 2:
 | `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
 | `kind` | `"company"` \| `"agency"` \| `"individual"` | yes | `company`, `agency` (hiring for clients) or `individual` (hiring for personal needs, such as a driver). |
 | `name` | string | yes |  |
+| `slug` | string | yes | Its address on the job board: `/employers/{slug}`. Made from the name when the account was created; renaming keeps it. |
 | `website` | string \| null | yes |  |
 | `domain` | string \| null | yes | From the website; `null` if it has none or it's on a shared platform. |
 | `industry` | string \| null | yes |  |
@@ -2852,6 +2894,7 @@ Who's hiring.
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
+| `slug` | string | yes | For the link to the employer's page: `/employers/{slug}`. |
 | `name` | string | yes | For an individual, their first name only. |
 | `kind` | `"company"` \| `"agency"` \| `"individual"` | yes |  |
 | `verified` | boolean | yes | Whether the account proved it's who it says: show a badge. |
@@ -2917,6 +2960,40 @@ An open job, as the job board shows it.
 | `questions[].type` | `"yes_no"` \| `"single_choice"` \| `"multiple_choice"` \| `"short_text"` | yes |  |
 | `questions[].required` | boolean | yes |  |
 | `questions[].options` | string[] | yes | For choice questions, in order. |
+| `publishedAt` | string (date-time) | yes | When it went live: "Posted 3 days ago". |
+
+<a id="schema-publicjobsummary"></a>
+
+### PublicJobSummary
+
+An open job in a list. `GET /v1/jobs/{jobId}` for the whole job.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string (id) | yes | A UUIDv7 id. Ids sort by creation time. |
+| `title` | string | yes |  |
+| `employer` | [PublicEmployer](#schema-publicemployer) | yes |  |
+| `client` | object \| null | yes | For an agency's job, the company it's for: `name` is `null` when `confidential` (show "Confidential client"). |
+| `client.name` | string \| null | yes |  |
+| `client.confidential` | boolean | yes |  |
+| `category` | object \| null | yes |  |
+| `category.id` | string | yes |  |
+| `category.name` | string | yes |  |
+| `employmentType` | `"full_time"` \| `"part_time"` \| `"contract"` \| `"internship"` \| `"temporary"` \| null | yes |  |
+| `workArrangement` | `"on_site"` \| `"remote"` \| `"hybrid"` \| null | yes |  |
+| `locations` | object[] | yes | By state, then city. |
+| `locations[].id` | string | yes |  |
+| `locations[].name` | string | yes |  |
+| `locations[].state` | object \| null | yes | For a city, its state; `null` when the location is a state. |
+| `locations[].state.id` | string | yes |  |
+| `locations[].state.name` | string | yes |  |
+| `seniority` | `"intern"` \| `"entry"` \| `"mid"` \| `"senior"` \| `"lead"` \| `"manager"` \| `"director"` \| `"executive"` \| null | yes |  |
+| `pay` | object \| null | yes | In whole units of the currency. `null` when the employer keeps the pay private or didn't give it. |
+| `pay.min` | integer \| null | yes |  |
+| `pay.max` | integer \| null | yes |  |
+| `pay.currency` | string | yes |  |
+| `pay.period` | `"hour"` \| `"day"` \| `"week"` \| `"month"` \| `"year"` \| null | yes |  |
+| `deadline` | string (date) \| null | yes |  |
 | `publishedAt` | string (date-time) | yes | When it went live: "Posted 3 days ago". |
 
 <a id="schema-recoverycodes"></a>

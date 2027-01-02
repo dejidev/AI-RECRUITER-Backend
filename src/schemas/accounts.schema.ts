@@ -87,6 +87,7 @@ export const accountBody = z
       description: "`company`, `agency` (hiring for clients) or `individual` (hiring for personal needs, such as a driver).",
     }),
     name: z.string(),
+    slug: z.string().meta({ description: "Its address on the job board: `/employers/{slug}`. Made from the name when the account was created; renaming keeps it." }),
     website: z.string().nullable(),
     domain: z.string().nullable().meta({ description: "From the website; `null` if it has none or it's on a shared platform." }),
     industry: z.string().nullable(),

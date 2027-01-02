@@ -15,6 +15,7 @@ export function accountView(account: HiringAccount, role: AccountRole) {
     id: account.id,
     kind: account.kind,
     name: account.name,
+    slug: account.slug,
     website: account.website,
     domain: account.domain,
     industry: account.industry,

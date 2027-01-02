@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { HiringAccountKind, HiringAccountStatus, HiringAccountVerification, Prisma } from "../src/generated/prisma/client.js";
 import { db } from "../src/lib/db.js";
 import { dateInLagos } from "../src/schemas/jobs.schema.js";
-import { publicJobBody } from "../src/schemas/public-jobs.schema.js";
+import { employerPageBody, publicJobBody } from "../src/schemas/public-jobs.schema.js";
 import { call, startApi, testEmails } from "./api.js";
 import { addMember, plainUser } from "./team.js";
 
@@ -28,16 +29,28 @@ type Employer = { accountId: string; leadId: string };
 /** A hiring account, verified unless told otherwise, with an owner who leads its jobs. */
 async function employer(
   name: string,
-  options: { kind?: HiringAccountKind; verification?: HiringAccountVerification; status?: HiringAccountStatus } = {},
-): Promise<Employer> {
+  options: {
+    kind?: HiringAccountKind;
+    verification?: HiringAccountVerification;
+    status?: HiringAccountStatus;
+    profile?: { website?: string; industry?: string; size?: string; location?: string; about?: string };
+  } = {},
+): Promise<Employer & { slug: string }> {
   const verification = options.verification ?? "domain";
   const account = await db.hiringAccount.create({
-    data: { name, kind: options.kind ?? "company", verification, verifiedAt: verification === "unverified" ? null : new Date(), status: options.status ?? "active" },
+    data: {
+      name,
+      kind: options.kind ?? "company",
+      verification,
+      verifiedAt: verification === "unverified" ? null : new Date(),
+      status: options.status ?? "active",
+      ...options.profile,
+    },
   });
   accountIds.push(account.id);
   const owner = await plainUser(emails);
   const lead = await addMember(account.id, owner.id, "owner");
-  return { accountId: account.id, leadId: lead.id };
+  return { accountId: account.id, leadId: lead.id, slug: account.slug };
 }
 
 const OPEN = {
@@ -90,7 +103,7 @@ test("an open job's page shows applicants what they need, and keeps the rest to 
   assert.equal(res.status, 200, JSON.stringify(res.body));
   const shown = publicJobBody.parse(res.body); // a strict schema: nothing else slips in
   assert.equal(res.headers.get("cache-control"), "public, max-age=60");
-  assert.deepEqual(shown.employer, { name: "Paystack Test Ltd", kind: "company", verified: true, logoUrl: null });
+  assert.deepEqual(shown.employer, { slug: company.slug, name: "Paystack Test Ltd", kind: "company", verified: true, logoUrl: null });
   assert.deepEqual(shown.pay, { min: 400000, max: 600000, currency: "NGN", period: "month" });
   assert.equal(shown.status, "published");
   assert.equal(shown.acceptingApplications, true);
@@ -141,6 +154,62 @@ test("an agency names its client unless it's confidential; an individual shows t
   const person = await employer("Bola Adeyemi Okafor", { kind: "individual", verification: "unverified" });
   const res = await page(await job(person, { workArrangement: "remote", locations: undefined }));
   const shown = publicJobBody.parse(res.body);
-  assert.deepEqual(shown.employer, { name: "Bola", kind: "individual", verified: false, logoUrl: null });
+  assert.deepEqual(shown.employer, { slug: person.slug, name: "Bola", kind: "individual", verified: false, logoUrl: null });
   assert.ok(!JSON.stringify(res.body).includes("Okafor"));
+});
+
+test("every hiring account gets an address from its name, kept when it's renamed", async () => {
+  const tag = randomUUID().slice(0, 8);
+  const first = await employer(`Ọlá Foods & Co. ${tag}`);
+  assert.equal(first.slug, `ola-foods-co-${tag}`, "lowercase letters without accents, digits and dashes");
+  const second = await employer(`Ola Foods Co ${tag}`);
+  assert.equal(second.slug, `ola-foods-co-${tag}-2`, "a number when the name is taken");
+  const person = await employer(`Ṣadé Bello ${tag}`, { kind: "individual", verification: "unverified" });
+  assert.match(person.slug, /^sade-[0-9a-f]{6}$/, "an individual's first name and a random part");
+  const symbols = await employer("!!!");
+  assert.match(symbols.slug, /^employer(-\d+)?$/);
+
+  await db.hiringAccount.update({ where: { id: first.accountId }, data: { name: "Renamed Foods" } });
+  assert.equal((await db.hiringAccount.findUniqueOrThrow({ where: { id: first.accountId } })).slug, first.slug, "links keep working");
+  await assert.rejects(db.hiringAccount.update({ where: { id: second.accountId }, data: { slug: "Not A Slug" } }), "the database keeps the format");
+});
+
+test("an employer's page shows its profile and its newest live jobs; an individual's, their first name and area", async () => {
+  const tag = randomUUID().slice(0, 8);
+  const company = await employer(`Kuda Test ${tag}`, {
+    profile: { website: "https://kuda.example", industry: "Banking", size: "201-500", location: "Yaba, Lagos", about: "A bank for everyone." },
+  });
+  const older = await job(company, { title: "Product designer", publishedAt: new Date(Date.now() - 86_400_000) });
+  const newer = await job(company, { title: "Backend developer" });
+  await job(company, { title: "Paused job", status: "paused" });
+  await job(company, { title: "A draft", status: "draft", publishedAt: null, deadline: null });
+
+  const res = await call(api.base, `/v1/employers/${company.slug}`);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const shown = employerPageBody.parse(res.body);
+  assert.equal(res.headers.get("cache-control"), "public, max-age=60");
+  assert.equal(shown.name, `Kuda Test ${tag}`);
+  assert.equal(shown.slug, company.slug);
+  assert.deepEqual([shown.website, shown.industry, shown.size, shown.location, shown.about], ["https://kuda.example", "Banking", "201-500", "Yaba, Lagos", "A bank for everyone."]);
+  assert.equal(shown.openJobs, 2, "live jobs only");
+  assert.deepEqual(shown.jobs.map((j) => j.id), [newer, older], "newest first");
+  assert.equal(shown.jobs[0]!.employer.slug, company.slug);
+  assert.equal((await call(api.base, `/v1/jobs/${newer}`)).body.employer.slug, company.slug, "a job links to its employer");
+
+  const person = await employer(`Tunde Bakare ${tag}`, {
+    kind: "individual",
+    verification: "unverified",
+    profile: { location: "Lekki, Lagos", about: "Looking for a driver for my family" },
+  });
+  await job(person, { title: "Family driver", categoryId: "driving-transport" });
+  const mine = employerPageBody.parse((await call(api.base, `/v1/employers/${person.slug}`)).body);
+  assert.equal(mine.name, "Tunde");
+  assert.equal(mine.location, "Lekki, Lagos");
+  assert.deepEqual([mine.website, mine.about, mine.logoUrl], [null, null, null], "not even their bio");
+  assert.equal(mine.jobs[0]!.employer.name, "Tunde");
+
+  const suspended = await employer(`Suspended Test ${tag}`, { status: "suspended" });
+  assert.equal((await call(api.base, `/v1/employers/${suspended.slug}`)).status, 404);
+  assert.equal((await call(api.base, `/v1/employers/no-such-employer-${tag}`)).status, 404);
+  assert.equal((await call(api.base, "/v1/employers/Not%20A%20Slug")).status, 400);
 });
