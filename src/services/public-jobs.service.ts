@@ -1,7 +1,7 @@
-import type { HiringAccount, JobStatus } from "../generated/prisma/client.js";
+import { Prisma, type HiringAccount, type JobStatus } from "../generated/prisma/client.js";
 import { db } from "../lib/db.js";
 import { HttpError } from "../lib/http.js";
-import { EMPLOYER_PAGE_JOBS } from "../schemas/public-jobs.schema.js";
+import { EMPLOYER_PAGE_JOBS, type JobSearchQuery } from "../schemas/public-jobs.schema.js";
 import { logoUrl } from "./accounts.service.js";
 import { jobInclude, locationsView, type JobRow } from "./jobs.service.js";
 
@@ -9,6 +9,9 @@ import { jobInclude, locationsView, type JobRow } from "./jobs.service.js";
  * The job board as everyone sees it, with no sign-in. Only open jobs (published, or paused
  * and saying so) from active hiring accounts, and only what's meant for applicants: never the
  * lead, the team, the stages, staff notes, the scam check's matches or dealbreaker answers.
+ * Lists (search and employers' pages) show published jobs only, and never private ones
+ * (`applyMode: private`: not listed, for candidates the recruiter brings in); their page
+ * still opens from a link.
  */
 
 /** Jobs whose page opens. Paused ones show, without the apply button. */
@@ -140,7 +143,7 @@ export function publicJobSummaryView(job: SummaryRow) {
 export async function getEmployerPage(slug: string) {
   const account = await db.hiringAccount.findUnique({ where: { slug } });
   if (!account || account.status !== "active") throw new HttpError(404, "There is no employer at this address");
-  const live = { accountId: account.id, status: "published" as const };
+  const live = { accountId: account.id, status: "published" as const, applyMode: { not: "private" as const } };
   const [jobs, openJobs] = await Promise.all([
     db.job.findMany({ where: live, orderBy: [{ publishedAt: "desc" }, { id: "desc" }], take: EMPLOYER_PAGE_JOBS, include: summaryInclude }),
     db.job.count({ where: live }),
@@ -156,5 +159,69 @@ export async function getEmployerPage(slug: string) {
     about: individual ? null : account.about,
     openJobs,
     jobs: jobs.map(publicJobSummaryView),
+  };
+}
+
+/** Matches any of the values, if there are any. */
+function anyOf(column: Prisma.Sql, values: readonly string[] | undefined) {
+  return values?.length ? [Prisma.sql`${column}::text IN (${Prisma.join(values)})`] : [];
+}
+
+/**
+ * The job board's search: published, listed jobs from active accounts, filtered, best match
+ * or newest first, a numbered page at a time with the total. The filters and the order are
+ * SQL (full-text search isn't in Prisma's query API); the jobs on the page are then loaded
+ * as any list loads them.
+ */
+export async function searchJobs(query: JobSearchQuery) {
+  const words = query.q === undefined ? undefined : Prisma.sql`websearch_to_tsquery('english', ${query.q})`;
+  const conditions = [
+    Prisma.sql`j."status" = 'published'`,
+    Prisma.sql`j."applyMode" <> 'private'`,
+    Prisma.sql`a."status" = 'active'`,
+    ...(words ? [Prisma.sql`j."searchVector" @@ ${words}`] : []),
+    ...(query.category ? [Prisma.sql`j."categoryId" = ${query.category}`] : []),
+    // A state includes its cities.
+    ...(query.location
+      ? [
+          Prisma.sql`EXISTS (SELECT 1 FROM "JobLocation" jl JOIN "Location" l ON l."id" = jl."locationId"
+            WHERE jl."jobId" = j."id" AND ${query.location} IN (l."id", l."parentId"))`,
+        ]
+      : []),
+    ...anyOf(Prisma.sql`j."workArrangement"`, query.workArrangement),
+    ...anyOf(Prisma.sql`j."employmentType"`, query.employmentType),
+    ...anyOf(Prisma.sql`j."seniority"`, query.seniority),
+    ...(query.verifiedOnly ? [Prisma.sql`a."verification" <> 'unverified'`] : []),
+    ...(query.postedWithin ? [Prisma.sql`j."publishedAt" >= now() - make_interval(days => ${query.postedWithin}::int)`] : []),
+    // Naira a month only, for now: the top figure, or the only one, reaches it.
+    ...(query.payFrom
+      ? [
+          Prisma.sql`j."showPay" AND j."currency" = 'NGN' AND j."payPeriod" = 'month'
+            AND coalesce(j."payMax", j."payMin") >= ${query.payFrom}::int`,
+        ]
+      : []),
+    ...(query.employer ? [Prisma.sql`a."slug" = ${query.employer}`] : []),
+  ];
+  const matching = Prisma.sql`FROM "Job" j JOIN "HiringAccount" a ON a."id" = j."accountId" WHERE ${Prisma.join(conditions, " AND ")}`;
+  const newest = Prisma.sql`j."publishedAt" DESC, j."id" DESC`;
+  const order = words && query.sort !== "newest" ? Prisma.sql`ts_rank(j."searchVector", ${words}) DESC, ${newest}` : newest;
+
+  const [[{ total }], found] = await Promise.all([
+    db.$queryRaw<[{ total: number }]>`SELECT count(*)::int AS total ${matching}`,
+    db.$queryRaw<{ id: string }[]>`
+      SELECT j."id" ${matching} ORDER BY ${order} LIMIT ${query.limit}::int OFFSET ${(query.page - 1) * query.limit}::int`,
+  ]);
+  const jobs = found.length ? await db.job.findMany({ where: { id: { in: found.map((job) => job.id) } }, include: summaryInclude }) : [];
+  const byId = new Map(jobs.map((job) => [job.id, job]));
+  return {
+    // In the search's order. A job deleted in between is left out.
+    data: found.flatMap(({ id }) => {
+      const job = byId.get(id);
+      return job ? [publicJobSummaryView(job)] : [];
+    }),
+    total,
+    page: query.page,
+    limit: query.limit,
+    pages: Math.ceil(total / query.limit),
   };
 }

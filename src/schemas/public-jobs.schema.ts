@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ACCOUNT_KINDS, COMPANY_SIZES } from "./accounts.schema.js";
 import { id } from "./common.schema.js";
-import { jobBody, PAY_PERIODS } from "./jobs.schema.js";
+import { EMPLOYMENT_TYPES, jobBody, PAY_PERIODS, SENIORITIES, WORK_ARRANGEMENTS } from "./jobs.schema.js";
 import { QUESTION_TYPES } from "./questions.schema.js";
 
 /*
@@ -118,9 +118,83 @@ export const employerPageBody = publicEmployerBody
     size: z.enum(COMPANY_SIZES).nullable(),
     location: z.string().nullable().meta({ description: "Where it is, as the employer wrote it. For an individual, their area." }),
     about: z.string().nullable(),
-    openJobs: z.int().meta({ description: "How many jobs it has live." }),
+    openJobs: z.int().meta({ description: "How many jobs it has live on the board. Private jobs aren't listed." }),
     jobs: z.array(publicJobSummaryBody).meta({
-      description: `Its newest live jobs, up to ${EMPLOYER_PAGE_JOBS}. Search with \`employer={slug}\` for the rest (milestone 20, task 3).`,
+      description: `Its newest live jobs, up to ${EMPLOYER_PAGE_JOBS}. Search with \`employer={slug}\` for the rest.`,
     }),
   })
   .meta({ id: "EmployerPage", description: "An employer's public page. Individuals show only their first name, their area and their jobs." });
+
+export const SEARCH_PAGE_SIZE = 20;
+export const MAX_SEARCH_PAGE_SIZE = 50;
+/** Deeper pages cost the database more and help no one: past this, narrow the search. */
+export const MAX_SEARCH_PAGE = 500;
+export const POSTED_WITHIN_DAYS = ["1", "3", "7", "14", "30"] as const;
+export const SEARCH_ORDERS = ["relevance", "newest"] as const;
+
+/** A filter taking one value or several, with the parameter repeated: `?seniority=mid&seniority=senior`. */
+function several<const Values extends readonly [string, ...string[]]>(values: Values, description: string) {
+  // Express gives a repeated parameter as a list, and a single one as a string.
+  return z
+    .preprocess((value) => (typeof value === "string" ? [value] : value), z.array(z.enum(values)).max(values.length))
+    .optional()
+    .meta({ description: `${description} Repeat the parameter for several: any of them matches.` });
+}
+
+export const jobSearchQuery = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .transform((q) => q || undefined)
+    .meta({
+      description:
+        'Keywords, in the title (counted most), skills, description and the rest. English word forms match ("developers" finds "developer"), and every word must be there; `"exact phrase"`, `or` and `-left-out` work as in web search. Common words such as "the" are skipped.',
+    }),
+  category: z.string().max(60).optional().meta({ description: "A category id from `GET /v1/meta/categories`, such as `software-development`." }),
+  location: z.string().max(60).optional().meta({
+    description:
+      "A state or city id from `GET /v1/meta/locations`. A state includes its cities: `NG-LA` finds jobs in Lagos and in Ikeja. Jobs without a location (most remote ones) don't match.",
+  }),
+  workArrangement: several(WORK_ARRANGEMENTS, "`on_site`, `remote` or `hybrid`."),
+  employmentType: several(EMPLOYMENT_TYPES, "Full time, part time, contract and so on."),
+  seniority: several(SENIORITIES, "How senior the job is."),
+  verifiedOnly: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((only) => only === "true")
+    .meta({ description: "`true` for jobs from employers that proved who they are only." }),
+  postedWithin: z
+    .enum(POSTED_WITHIN_DAYS)
+    .optional()
+    .transform((days) => (days === undefined ? undefined : Number(days)))
+    .meta({ description: "Jobs that went live in the last 1, 3, 7, 14 or 30 days." }),
+  payFrom: z.coerce.number().int().min(1).max(1_000_000_000).optional().meta({
+    description:
+      "In naira a month. Only jobs that show their pay, in naira a month, whose top figure (or only figure) is at least this much. Jobs paid by the hour, day, week or year, or in other currencies, don't match yet.",
+  }),
+  employer: employerParams.shape.slug.optional().meta({ description: "An employer's `slug`: only its jobs." }),
+  sort: z.enum(SEARCH_ORDERS).optional().meta({
+    description: "`relevance` (best match first; the default with keywords) or `newest` (by when they went live; the default without).",
+  }),
+  page: z.coerce.number().int().min(1).max(MAX_SEARCH_PAGE).default(1).meta({ description: `The page, from 1 to ${MAX_SEARCH_PAGE}.` }),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_SEARCH_PAGE_SIZE)
+    .default(SEARCH_PAGE_SIZE)
+    .meta({ description: `Jobs a page, from 1 to ${MAX_SEARCH_PAGE_SIZE}.` }),
+});
+export type JobSearchQuery = z.infer<typeof jobSearchQuery>;
+
+export const jobSearchBody = z
+  .strictObject({
+    data: z.array(publicJobSummaryBody),
+    total: z.int().meta({ description: 'How many jobs match, on every page: "1,234 jobs".' }),
+    page: z.int(),
+    limit: z.int(),
+    pages: z.int().meta({ description: "How many pages there are: `0` when nothing matches." }),
+  })
+  .meta({ id: "JobSearchResults", description: "A page of open jobs." });

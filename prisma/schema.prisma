@@ -651,34 +651,34 @@ enum CoverLetter {
 /// so a long form can be saved half done; publishing (milestone 19) checks it's complete.
 /// Change jobs only through src/services/jobs.service.ts.
 model Job {
-  id                 String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  accountId          String              @db.Uuid
-  account            HiringAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  id                 String                   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId          String                   @db.Uuid
+  account            HiringAccount            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   /// The member who runs the job: a lead hiring manager, an admin or the owner, in the same
   /// account (a trigger checks). Their jobs pass on before they leave or are removed.
-  leadId             String              @db.Uuid
-  lead               Membership          @relation("JobLead", fields: [leadId], references: [id], onDelete: NoAction)
+  leadId             String                   @db.Uuid
+  lead               Membership               @relation("JobLead", fields: [leadId], references: [id], onDelete: NoAction)
   /// For an agency: the client the job is for, one of its own (a trigger checks). A client
   /// that jobs name can't be deleted.
-  clientId           String?             @db.Uuid
-  client             AgencyClient?       @relation(fields: [clientId], references: [id], onDelete: NoAction)
-  status             JobStatus           @default(draft)
+  clientId           String?                  @db.Uuid
+  client             AgencyClient?            @relation(fields: [clientId], references: [id], onDelete: NoAction)
+  status             JobStatus                @default(draft)
   /// When it first went live.
-  publishedAt        DateTime?           @db.Timestamptz(3)
+  publishedAt        DateTime?                @db.Timestamptz(3)
   /// When it went to review: set while it waits there, and only then.
-  submittedAt        DateTime?           @db.Timestamptz(3)
+  submittedAt        DateTime?                @db.Timestamptz(3)
   /// Staff's note when they send a job back to draft, for the poster. Cleared when it's
   /// published again.
   reviewNote         String?
   /// What the scam check matched the last time it ran, for staff. Never shown to the poster.
-  flaggedPhrases     String[]            @default([])
+  flaggedPhrases     String[]                 @default([])
   /// When it closed or expired.
-  closedAt           DateTime?           @db.Timestamptz(3)
+  closedAt           DateTime?                @db.Timestamptz(3)
   /// Why it closed; only for closed jobs.
   closeReason        JobCloseReason?
   title              String
   categoryId         String?
-  category           Category?           @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  category           Category?                @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   employmentType     EmploymentType?
   workArrangement    WorkArrangement?
   locations          JobLocation[]
@@ -687,49 +687,56 @@ model Job {
   team               JobTeamMember[]
   /// For remote and hybrid jobs: the countries people may work from (ISO 3166-1 alpha-2).
   /// Empty means anywhere.
-  remoteCountries    String[]            @default([])
+  remoteCountries    String[]                 @default([])
   /// For remote and hybrid jobs: the time zones people should work in (IANA names, such as
   /// Africa/Lagos). Empty means any.
-  remoteTimeZones    String[]            @default([])
+  remoteTimeZones    String[]                 @default([])
   seniority          Seniority?
-  minYearsExperience Int?                @db.SmallInt
+  minYearsExperience Int?                     @db.SmallInt
   /// Plain text; line breaks are kept.
   description        String?
-  responsibilities   String[]            @default([])
+  responsibilities   String[]                 @default([])
   /// What the AI scores applicants against: must-haves weigh most.
-  mustHaves          String[]            @default([])
-  niceToHaves        String[]            @default([])
+  mustHaves          String[]                 @default([])
+  niceToHaves        String[]                 @default([])
   /// Free tags, unique in any case.
-  skills             String[]            @default([])
+  skills             String[]                 @default([])
   educationLevel     EducationLevel?
-  certifications     String[]            @default([])
-  languages          String[]            @default([])
+  certifications     String[]                 @default([])
+  languages          String[]                 @default([])
   /// Whole units of the currency, per payPeriod.
   payMin             Int?
   payMax             Int?
   /// ISO 4217.
-  currency           String              @default("NGN")
+  currency           String                   @default("NGN")
   payPeriod          PayPeriod?
-  showPay            Boolean             @default(true)
-  benefits           String[]            @default([])
+  showPay            Boolean                  @default(true)
+  benefits           String[]                 @default([])
   /// The last day to apply. The worker closes the job after it (milestone 19).
-  deadline           DateTime?           @db.Date
-  openings           Int                 @default(1) @db.SmallInt
-  coverLetter        CoverLetter         @default(optional)
+  deadline           DateTime?                @db.Date
+  openings           Int                      @default(1) @db.SmallInt
+  coverLetter        CoverLetter              @default(optional)
   /// Whether seekers may apply with their profile instead of a CV file.
-  profileInsteadOfCv Boolean             @default(true)
-  visaSponsorship    Boolean             @default(false)
-  relocationSupport  Boolean             @default(false)
-  applyMode          ApplyMode           @default(on_platform)
+  profileInsteadOfCv Boolean                  @default(true)
+  visaSponsorship    Boolean                  @default(false)
+  relocationSupport  Boolean                  @default(false)
+  applyMode          ApplyMode                @default(on_platform)
   /// Only for applyMode external: https only.
   externalUrl        String?
-  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+  /// The words the job board's search looks in, in English word forms and weighted: the
+  /// title most, then skills, then the description, must-haves and responsibilities, then
+  /// the rest. A trigger keeps it up to date (milestone 20); never set it.
+  searchVector       Unsupported("tsvector")?
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                 @updatedAt @db.Timestamptz(3)
 
   @@index([accountId, status])
   @@index([leadId])
   @@index([clientId])
   @@index([categoryId])
+  @@index([searchVector], type: Gin)
+  /// The job board, newest first.
+  @@index([status, publishedAt(sort: Desc)])
 }
 
 /// Where a job is: states, or cities within them. Up to 10 a job.

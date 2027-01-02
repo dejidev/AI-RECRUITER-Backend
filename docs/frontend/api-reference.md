@@ -1969,6 +1969,37 @@ For the owner and admins, and the lead hiring manager who leads the job. Replace
 
 Open jobs and employers' pages, for everyone: no sign-in.
 
+### `GET /v1/jobs`
+
+**Search open jobs** · public
+
+Public: no sign-in. Published jobs from employers that can post, a numbered page at a time with the total. Paused jobs and private ones (`applyMode: private`) aren't listed. Every filter given must match. Best match first with keywords, otherwise newest first. The answer has `Cache-Control: public, max-age=60`.
+
+**Query parameters**
+
+| Name | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `q` | string | no | Keywords, in the title (counted most), skills, description and the rest. English word forms match ("developers" finds "developer"), and every word must be there; `"exact phrase"`, `or` and `-left-out` work as in web search. Common words such as "the" are skipped. up to 200 characters |
+| `category` | string | no | A category id from `GET /v1/meta/categories`, such as `software-development`. up to 60 characters |
+| `location` | string | no | A state or city id from `GET /v1/meta/locations`. A state includes its cities: `NG-LA` finds jobs in Lagos and in Ikeja. Jobs without a location (most remote ones) don't match. up to 60 characters |
+| `workArrangement` | `"on_site"` \| `"remote"` \| `"hybrid"`[] | no | `on_site`, `remote` or `hybrid`. Repeat the parameter for several: any of them matches. 0–3 items |
+| `employmentType` | `"full_time"` \| `"part_time"` \| `"contract"` \| `"internship"` \| `"temporary"`[] | no | Full time, part time, contract and so on. Repeat the parameter for several: any of them matches. 0–5 items |
+| `seniority` | `"intern"` \| `"entry"` \| `"mid"` \| `"senior"` \| `"lead"` \| `"manager"` \| `"director"` \| `"executive"`[] | no | How senior the job is. Repeat the parameter for several: any of them matches. 0–8 items |
+| `verifiedOnly` | `"true"` \| `"false"` | no | `true` for jobs from employers that proved who they are only. |
+| `postedWithin` | `"1"` \| `"3"` \| `"7"` \| `"14"` \| `"30"` | no | Jobs that went live in the last 1, 3, 7, 14 or 30 days. |
+| `payFrom` | integer | no | In naira a month. Only jobs that show their pay, in naira a month, whose top figure (or only figure) is at least this much. Jobs paid by the hour, day, week or year, or in other currencies, don't match yet. 1–1000000000 |
+| `employer` | string | no | An employer's `slug`: only its jobs. up to 60 characters |
+| `sort` | `"relevance"` \| `"newest"` | no | `relevance` (best match first; the default with keywords) or `newest` (by when they went live; the default without). |
+| `page` | integer | no | The page, from 1 to 500. 1–500; default `1` |
+| `limit` | integer | no | Jobs a page, from 1 to 50. 1–50; default `20` |
+
+**Responses**
+
+- `200`: A page of jobs. Past the last page, `data` is empty. Returns [JobSearchResults](#schema-jobsearchresults).
+- `400`: The request is invalid: `VALIDATION_FAILED`, `INVALID_JSON` or `BAD_REQUEST`. `details` lists the fields that are wrong.
+- `429`: Too many requests. Try again later: `RATE_LIMITED`.
+- `500`: Something went wrong on the server: `INTERNAL_ERROR`. No details are sent; quote the `requestId` when reporting it.
+
 ### `GET /v1/jobs/{jobId}`
 
 **A job's public page** · public
@@ -2528,8 +2559,8 @@ An employer's public page. Individuals show only their first name, their area an
 | `size` | `"1-10"` \| `"11-50"` \| `"51-200"` \| `"201-500"` \| `"501-1000"` \| `"1001+"` \| null | yes |  |
 | `location` | string \| null | yes | Where it is, as the employer wrote it. For an individual, their area. |
 | `about` | string \| null | yes |  |
-| `openJobs` | integer | yes | How many jobs it has live. |
-| `jobs` | [PublicJobSummary](#schema-publicjobsummary)[] | yes | Its newest live jobs, up to 20. Search with `employer={slug}` for the rest (milestone 20, task 3). |
+| `openJobs` | integer | yes | How many jobs it has live on the board. Private jobs aren't listed. |
+| `jobs` | [PublicJobSummary](#schema-publicjobsummary)[] | yes | Its newest live jobs, up to 20. Search with `employer={slug}` for the rest. |
 
 <a id="schema-error"></a>
 
@@ -2691,6 +2722,20 @@ An employer's public page. Individuals show only their first name, their area an
 | `kind` | `"company"` \| `"agency"` \| `"individual"` | yes |  |
 | `verification` | `"unverified"` \| `"domain"` \| `"admin"` | yes |  |
 | `status` | `"active"` \| `"suspended"` \| `"blocked"` \| `"closed"` | yes |  |
+
+<a id="schema-jobsearchresults"></a>
+
+### JobSearchResults
+
+A page of open jobs.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `data` | [PublicJobSummary](#schema-publicjobsummary)[] | yes |  |
+| `total` | integer | yes | How many jobs match, on every page: "1,234 jobs". |
+| `page` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `pages` | integer | yes | How many pages there are: `0` when nothing matches. |
 
 <a id="schema-jobstage"></a>
 

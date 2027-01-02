@@ -3,11 +3,12 @@ import type { ZodOpenApiPathsObject } from "zod-openapi";
 import * as board from "../controllers/public-jobs.controller.js";
 import { errorResponse, errorResponses, jsonResponse } from "../lib/openapi.js";
 import { publicReads } from "../middleware/rate-limit.js";
-import { employerPageBody, employerParams, publicJobBody, publicJobParams } from "../schemas/public-jobs.schema.js";
+import { employerPageBody, employerParams, jobSearchBody, jobSearchQuery, publicJobBody, publicJobParams } from "../schemas/public-jobs.schema.js";
 
 /** The job board, under /v1/jobs: open to everyone, no sign-in. */
 export const publicJobsRouter = Router();
 
+publicJobsRouter.get("/", publicReads, board.searchJobs);
 publicJobsRouter.get("/:jobId", publicReads, board.getPublicJob);
 
 /** Employers' pages, under /v1/employers: open to everyone too. */
@@ -18,6 +19,21 @@ employersRouter.get("/:slug", publicReads, board.getEmployerPage);
 const tags = ["Job board"];
 
 export const publicJobPaths: ZodOpenApiPathsObject = {
+  "/v1/jobs": {
+    get: {
+      tags,
+      summary: "Search open jobs",
+      description:
+        "Public: no sign-in. Published jobs from employers that can post, a numbered page at a time with the total. Paused jobs and private ones (`applyMode: private`) aren't listed. Every filter given must match. Best match first with keywords, otherwise newest first. The answer has `Cache-Control: public, max-age=60`.",
+      requestParams: { query: jobSearchQuery },
+      responses: {
+        200: jsonResponse("A page of jobs. Past the last page, `data` is empty.", jobSearchBody),
+        400: errorResponses.validationFailed,
+        429: errorResponses.rateLimited,
+        500: errorResponses.internalError,
+      },
+    },
+  },
   "/v1/jobs/{jobId}": {
     get: {
       tags,
