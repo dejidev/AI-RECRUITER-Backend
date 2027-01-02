@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { PgBoss } from "pg-boss";
+import { env } from "../src/env.js";
+import { db } from "../src/lib/db.js";
 import { createBoss, prepareQueues, sendJob, stopQueue } from "../src/lib/queue.js";
 import { QUEUES } from "../src/queue/jobs.js";
 
@@ -10,9 +13,26 @@ import { QUEUES } from "../src/queue/jobs.js";
 const reader = createBoss("api");
 const sent: string[] = [];
 
+/**
+ * A queue in a schema of its own, for changing settings: other test files start the queue at
+ * the same time, and starting puts the settings back in the shared schema.
+ */
+const OWN_SCHEMA = "pgboss_settings_test";
+const own = new PgBoss({
+  connectionString: env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL,
+  schema: OWN_SCHEMA,
+  max: 2,
+  supervise: false,
+  schedule: false,
+});
+own.on("error", () => {});
+
 after(async () => {
   for (const jobId of sent) await reader.deleteJob("system.ping", jobId).catch(() => {});
   await reader.stop({ graceful: false });
+  await own.stop({ graceful: false }).catch(() => {});
+  await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${OWN_SCHEMA}" CASCADE`);
+  await db.$disconnect();
   await stopQueue();
 });
 
@@ -33,10 +53,13 @@ test("a job sent by the API is queued with its data and its queue's retry settin
 });
 
 test("starting puts each queue's settings back if they were changed in the database", async () => {
-  await reader.start();
-  await reader.updateQueue("system.ping", { retryLimit: 9 });
-  assert.equal((await reader.getQueue("system.ping"))?.retryLimit, 9);
+  await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${OWN_SCHEMA}" CASCADE`); // left by a run that crashed
+  await own.start();
+  await prepareQueues(own);
+  assert.equal((await own.getQueue("system.ping"))?.retryLimit, QUEUES["system.ping"].retryLimit, "made with its settings");
+  await own.updateQueue("system.ping", { retryLimit: 9 });
+  assert.equal((await own.getQueue("system.ping"))?.retryLimit, 9);
 
-  await prepareQueues(reader);
-  assert.equal((await reader.getQueue("system.ping"))?.retryLimit, QUEUES["system.ping"].retryLimit);
+  await prepareQueues(own);
+  assert.equal((await own.getQueue("system.ping"))?.retryLimit, QUEUES["system.ping"].retryLimit);
 });
